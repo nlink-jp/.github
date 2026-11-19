@@ -1396,6 +1396,61 @@ check_series() {
   done < <(each_submodule)
 }
 
+# knowledge_heading_depth FILE — one line per heading at the wrong depth in a
+# knowledge document, "LINE: why". Every document has chapters: every ## is a
+# chapter and every entry a ### (AGENTS.md's entry format). The last eight
+# files without chapters were given them on 2026-11-19, so a file with no ###
+# at all — every entry at ## — fails as one line rather than one per entry.
+# A chapter is told from an entry by structure, not by wording: every chapter
+# heading is followed directly (blank lines aside) by its first ### entry,
+# while an entry's heading is followed by its body. So a ## followed by
+# anything but a ### is an entry at the chapter depth — the form of the
+# 2026-11-19 breakage, where entries appended as ## made the ### entries added
+# after them read as their children. Lines inside a ``` or ~~~ fence are not
+# headings.
+knowledge_heading_depth() {
+  awk '
+    !fence && pend && NF {
+      if ($0 !~ /^### /) bad[++nb] = pline ": " ptitle
+      pend = 0
+    }
+    /^[ \t]*(```|~~~)/ { fence = !fence; next }
+    fence { next }
+    /^## / { h2++; pend = 1; pline = FNR; ptitle = $0; next }
+    /^### / { h3++; if (!h2 && !pre) pre = FNR }
+    END {
+      if (pend) bad[++nb] = pline ": " ptitle
+      if (h3 == 0) { print "1: no ### entry — the file has no chapters (entries belong at ### under ## chapters)"; exit }
+      if (pre) print pre ": ### before the first ## chapter"
+      for (i = 1; i <= nb; i++) print bad[i] " — an entry at the chapter depth (not followed by a ### entry)"
+    }' "$1"
+}
+
+# knowledge_heading_levels FILE — "##:LINE", "###:LINE", ... for each heading
+# outside a fence, in order. Every level is listed, so a heading moved to ####
+# is reported where it is, not where the sequences next disagree.
+knowledge_heading_levels() {
+  awk '
+    /^[ \t]*(```|~~~)/ { fence = !fence; next }
+    fence { next }
+    /^#+ / { print $1 ":" FNR }' "$1"
+}
+
+# knowledge_mirror_depth JA EN — the first heading whose depth differs between
+# a document and its translation (or where one has more headings), or nothing.
+knowledge_mirror_depth() {
+  paste <(knowledge_heading_levels "$1") <(knowledge_heading_levels "$2") | awk -F'\t' '
+    {
+      split($1, j, ":"); split($2, e, ":")
+      if (j[1] != e[1]) {
+        printf "heading %d: ja %s, en %s\n", NR,
+          ($1 == "" ? "none" : j[1] " at line " j[2]),
+          ($2 == "" ? "none" : e[1] " at line " e[2])
+        exit
+      }
+    }'
+}
+
 # tests/check-org.test.sh sources this script to exercise the helpers above
 # without running the org-wide checks.
 if [ "${CHECK_ORG_LIB_ONLY:-}" = "1" ]; then
@@ -1468,8 +1523,28 @@ else
     grep -q "docs/ja/$base" "$kdir/README.ja.md" 2>/dev/null || {
       echo "    $FAIL knowledge: docs/ja/$base has no catalog row in README.ja.md"; kerr=1; }
   done
+  # Heading depth: each document has ## chapters holding ### entries (see
+  # knowledge_heading_depth), and a translation keeps the ##/### sequence
+  # of its original. Contributions appended entries at the wrong depth until
+  # six files had lost their chapter structure (repaired 2026-11-19).
+  for doc in "$kdir"/docs/ja/*.md "$kdir"/docs/en/*.md; do
+    [ -f "$doc" ] || continue
+    rel=${doc#"$kdir"/}
+    while IFS= read -r why; do
+      echo "    $FAIL knowledge: $rel:$why"; kerr=1
+    done < <(knowledge_heading_depth "$doc")
+  done
+  for doc in "$kdir"/docs/ja/*.md; do
+    base=$(basename "$doc")
+    [ -f "$kdir/docs/en/$base" ] || continue
+    depth_diff=$(knowledge_mirror_depth "$doc" "$kdir/docs/en/$base")
+    if [ -n "$depth_diff" ]; then
+      echo "    $FAIL knowledge: $base heading depths differ between ja and en — $depth_diff"
+      kerr=1
+    fi
+  done
   if [ "$kerr" -eq 0 ]; then
-    echo "    $PASS knowledge: en/ja mirror and catalog consistent"
+    echo "    $PASS knowledge: en/ja mirror, catalog and heading depth consistent"
   else
     errors=$((errors + 1))
   fi

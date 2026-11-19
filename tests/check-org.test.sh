@@ -1037,5 +1037,40 @@ is 'a Makefile without a go.mod beside it is not a Go build' "$(go_makefiles "$_
 is 'a third_party tree is not the repository own build' "$(go_makefiles "$_g/vendored")" "$_g/vendored/Makefile"
 is 'a module without a Makefile has nothing to gate' "$(go_makefiles "$_g/lib")" ''
 
+# ---- knowledge heading depth: ## chapters holding ### entries -----------------
+_k="$TMP/knowledge"; mkdir -p "$_k"
+kdoc() { printf '%s\n' "$2" > "$_k/$1"; printf '%s' "$_k/$1"; }
+FENCE='```'
+_chap=$'# T\n\n## Chapter A\n\n### Entry 1\n\n**事象**: x\n\n### Entry 2\n\ny\n\n## Chapter B\n### Entry 3\n\nz'
+is 'a chaptered file with every entry at ### passes' "$(knowledge_heading_depth "$(kdoc chap.md "$_chap")")" ''
+is 'a file with no chapters, every entry at ##, fails once' \
+  "$(knowledge_heading_depth "$(kdoc flat.md $'# T\n\n## Entry 1\n\n**事象**: x\n\n## Entry 2\n\nPlain prose start.')")" \
+  '1: no ### entry — the file has no chapters (entries belong at ### under ## chapters)'
+is 'an entry appended at ## to a chaptered file fails' \
+  "$(knowledge_heading_depth "$(kdoc tail.md "$_chap"$'\n\n## Appended\n\n**事象**: w')")" \
+  '18: ## Appended — an entry at the chapter depth (not followed by a ### entry)'
+is 'a ## entry whose later ### entries read as its children fails, whatever its first words' \
+  "$(knowledge_heading_depth "$(kdoc mid.md $'# T\n\n## Chapter A\n\n### Entry 1\n\nx\n\n## Stray entry\n\nProse first.\n\n### Entry 2\n\ny')")" \
+  '9: ## Stray entry — an entry at the chapter depth (not followed by a ### entry)'
+is 'a ### before the first chapter fails' \
+  "$(knowledge_heading_depth "$(kdoc pre.md $'# T\n\n### Orphan\n\nx\n\n## Chapter A\n\n### Entry 1\n\ny')")" \
+  '3: ### before the first ## chapter'
+is 'a chapter with nothing under it fails' \
+  "$(knowledge_heading_depth "$(kdoc empty.md "$_chap"$'\n\n## Empty chapter')")" \
+  '18: ## Empty chapter — an entry at the chapter depth (not followed by a ### entry)'
+is 'a ## followed by a code block is an entry, not a chapter' \
+  "$(knowledge_heading_depth "$(kdoc code.md "$_chap"$'\n\n## Code entry\n'"$FENCE"$'sh\n### not a heading\n'"$FENCE")")" \
+  '18: ## Code entry — an entry at the chapter depth (not followed by a ### entry)'
+is 'headings inside a fence (indented too) are not headings' \
+  "$(knowledge_heading_depth "$(kdoc fenced.md "$_chap"$'\n\n- step\n  '"$FENCE"$'\n## comment\n  '"$FENCE")")" ''
+_en_ok=$(kdoc en-ok.md "$_chap"); _ja=$(kdoc ja.md "$_chap")
+is 'a translation with the same depths matches' "$(knowledge_mirror_depth "$_ja" "$_en_ok")" ''
+is 'a translation with one entry a level deeper is reported at that entry' \
+  "$(knowledge_mirror_depth "$_ja" "$(kdoc en-deep.md "${_chap/\#\#\# Entry 2/#### Entry 2}")")" \
+  'heading 4: ja ### at line 9, en #### at line 9'
+is 'a translation with an extra heading is reported' \
+  "$(knowledge_mirror_depth "$_ja" "$(kdoc en-more.md "$_chap"$'\n\n### Entry 4\n\nw')")" \
+  'heading 7: ja none, en ### at line 18'
+
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]
