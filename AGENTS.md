@@ -198,22 +198,27 @@ Full details and templates: [`CONVENTIONS.md` → Starting a New Project](CONVEN
 2. README.md and README.ja.md are up to date with current features
 3. CHANGELOG.md has an entry for this version
 4. If inside a submodule: confirm you are on `main` branch (not detached HEAD)
+5. `make vuln` passes on the release commit (release step 2)
 
 **Release steps:**
 
-1. Commit with `chore: release vX.Y.Z`
-2. Tag: `git tag vX.Y.Z && git push origin main --tags`
-3. `gh release create` (no assets yet)
-4. Build all 4 platforms: `linux/amd64`, `linux/arm64`, `darwin/arm64`, `windows/amd64`
-   (darwin is arm64-only — see CONVENTIONS.md §Release Archive Standard)
-5. Zip each binary with `README.md`
-6. Upload zip files one by one (`gh release upload`)
-7. Update umbrella submodule pointer
-8. Update org profile README (`nlink-jp/.github/profile/README.md`) if new tool
-9. Run `check-org.sh` to verify
+The steps are [CONVENTIONS.md §Release Checklist](https://github.com/nlink-jp/.github/blob/main/CONVENTIONS.md#release-checklist) —
+open it for each release. This is its outline, not a substitute.
 
-Full release process: see [`CONVENTIONS.md`](CONVENTIONS.md) and the
-[release process memory](../memory/) if available.
+1. Update `CHANGELOG.md` → commit `chore: release vX.Y.Z` (do not push yet)
+2. `make vuln` (Go: `govulncheck`; Python: `uv audit --frozen`). A finding
+   stops the release before the version is spent: `git reset --soft HEAD~1`,
+   fix it in its own commit, commit the release again
+3. Tag → push (the build reads its version from the tag)
+4. `make clean && make package` — builds every platform, notarizes darwin/arm64
+5. `make verify-release`
+6. `gh release create` (no assets) — only after step 5 passes
+7. Upload each archive one by one (`gh release upload`)
+8. `make brew` for tap-eligible tools
+9. Update umbrella submodule pointer
+10. Update `nlink-jp/.github/profile/README.md` if new tool
+11. Feed new knowledge back to `nlink-jp/knowledge` if any arose
+12. Run `check-org.sh` to verify all green
 
 ---
 

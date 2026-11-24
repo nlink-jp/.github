@@ -2053,7 +2053,7 @@ When a tool is retired or superseded:
    Move its catalog row from the series README into the `archive-series`
    README, and drop it from the series `CLAUDE.md` tree.
 3. If it was a listed tool, update the org profile README and the
-   `nlink-web-site` catalog (see Release Checklist step 9).
+   `nlink-web-site` catalog (see Release Checklist step 10).
 4. Switch the notification subscription from watching to ignoring —
    an archived repo cannot receive issues/PRs, so a lingering watch is noise:
    ```bash
@@ -2538,6 +2538,9 @@ Before tagging a release, verify every item:
 - [ ] README.md and README.ja.md reflect current features and flags
 - [ ] CHANGELOG.md has a dated entry for this version
 - [ ] If inside a submodule: on `main` branch (not detached HEAD)
+- [ ] `make vuln` passes on the release commit — run as step 2, before the
+      tag (Go: `govulncheck` over every platform the release builds; Python:
+      `uv audit` on the lock). Skills have no vulnerability target
 - [ ] For macOS public releases: Developer ID cert + `nlink-jp-notary`
       keychain profile present on the build machine (see §Code Signing
       and Notarization). Builds without them produce ad-hoc-signed
@@ -2552,9 +2555,21 @@ Before tagging a release, verify every item:
 
 **Release steps:**
 
-1. Commit `chore: release vX.Y.Z`
-2. Tag: `git tag vX.Y.Z && git push origin main --tags`
-3. `gh release create` (no assets yet)
+The order is check, tag, build, verify — and only then create the Release.
+A gate that stops after the Release exists leaves an empty Release and a spent
+version number behind: on 2026-11-24 gem-query v0.6.2 was tagged and its
+Release created, then `make package` stopped on an advisory published the day
+before, and the fix shipped as v0.6.3 with v0.6.2 left empty.
+
+1. Commit `chore: release vX.Y.Z` (do not push yet)
+2. Run `make vuln` on that commit. A finding stops the release here, before
+   the version is spent: undo the unpushed release commit
+   (`git reset --soft HEAD~1`), fix the finding in its own commit, and commit
+   the release again. Repositories with no vulnerability target (skills) skip
+   this step
+3. Tag and push: `git tag vX.Y.Z && git push origin main --tags`. The build
+   reads its version from the tag (`git describe --tags`), so the tag comes
+   before the build
 4. Build all platforms and notarize darwin builds in one shot:
    `make clean && make package`
    - Go CLI projects: the darwin **arm64** zip is signed with Developer
@@ -2564,9 +2579,11 @@ Before tagging a release, verify every item:
      notarized, and **stapled**, then shipped as a zipped `.app` (no
      `.dmg`). See §Code Signing → GUI app (`.app`) signing for framework
      specifics
-   - Go projects: `package` runs `govulncheck` first (`make vuln`) and stops
-     on a finding — nothing is built. Fix the finding and release that; do
-     not build around the gate
+   - Go projects: `package` runs `govulncheck` again first (`make vuln`) and
+     stops on a finding — nothing is built. The advisory database can move
+     between step 2 and here; if it does, fix the finding and release the
+     next patch version. Do not build around the gate. No Release exists yet,
+     so nothing empty is published
    - On a machine without credentials, the script falls back to
      ad-hoc + un-notarized — do not proceed past this step in that
      case
@@ -2580,8 +2597,11 @@ Before tagging a release, verify every item:
    three failing stops the release. For GUI bundles `spctl --assess`
    must return `source=Notarized Developer ID`, and `verify-app-zip.sh`
    must find the release zip free of `._` entries and holding the app icon
-6. Upload zips one by one (`gh release upload`)
-7. For tap-eligible tools (Go CLI → formula, notarized GUI `.app` → cask),
+6. `gh release create` (no assets yet) — only once step 5 has passed.
+   Projects that publish no assets (Python/uv tools) create it right after
+   step 3
+7. Upload zips one by one (`gh release upload`)
+8. For tap-eligible tools (Go CLI → formula, notarized GUI `.app` → cask),
    run `make brew` to generate this release's formula/cask from the built
    darwin-arm64 zip and push it to `nlink-jp/homebrew-tap`
    (see §Homebrew Tap Distribution). **Skipping this publishes a release
@@ -2590,14 +2610,14 @@ Before tagging a release, verify every item:
    version. One tool sat two releases behind this way. `check-org.sh` now
    compares each tap entry against its repository's latest release, which
    is what catches the omission after the fact
-8. Update umbrella submodule pointer
-9. Update `nlink-jp/.github/profile/README.md` if new tool (keep the tool list
-   alphabetical). Tool additions, archivals, and description changes must also
-   sync the `nlink-web-site` catalog and the repository About metadata — the
-   catalog has multiple surfaces and they drift independently
-10. Feed any new reusable engineering knowledge from this work back to
+9. Update umbrella submodule pointer
+10. Update `nlink-jp/.github/profile/README.md` if new tool (keep the tool list
+    alphabetical). Tool additions, archivals, and description changes must also
+    sync the `nlink-web-site` catalog and the repository About metadata — the
+    catalog has multiple surfaces and they drift independently
+11. Feed any new reusable engineering knowledge from this work back to
     `nlink-jp/knowledge` (see §Consult and feed the knowledge base)
-11. Run `check-org.sh` to verify all green. **If the tool you released is a
+12. Run `check-org.sh` to verify all green. **If the tool you released is a
     CLI that a GUI bundles** (`CLI_BIN ?= ../<cli>/dist/...` in the GUI's
     Makefile — six GUIs do), the release is not delivered to that GUI's users
     until the GUI is rebuilt and released too: bump its `CLI_VERSION`, build
@@ -2676,7 +2696,7 @@ have.
 | Check | What it catches |
 |-------|-----------------|
 | `knowledge` standalone repo | Missing local clone; `docs/en` / `docs/ja` file sets drifting apart; a document without a catalog row in `README.md` / `README.ja.md` (ADR-015); a heading at the wrong depth in `docs/{ja,en}/*.md` — every file has `##` chapters holding `###` entries, so each `##` must be followed directly (blank lines aside) by a `###` entry, no `###` may precede the first `##`, and a file with no `###` (every entry at `##`) fails. A chapter is told from an entry by what follows it, not by the entry's first words, which are sometimes prose. Also a translation whose sequence of heading levels differs from its original's. Lines inside a fence are not headings. Entries appended at `##` to chaptered files had broken the chapter structure of six files, and eight files had no chapters, when it was added (2026-11-19) |
-| `homebrew-tap` currency | A formula or cask pointing at anything other than its repository's latest release — i.e. a release step 7 (`make brew`) that was skipped, so `brew upgrade` still installs the previous version. Also fails on a formula whose version cannot be read. Needs the GitHub listing; a repo with no visible release is not drift, and is not counted as pointing at its release either |
+| `homebrew-tap` currency | A formula or cask pointing at anything other than its repository's latest release — i.e. a release step 8 (`make brew`) that was skipped, so `brew upgrade` still installs the previous version. Also fails on a formula whose version cannot be read. Needs the GitHub listing; a repo with no visible release is not drift, and is not counted as pointing at its release either |
 | `pathguard` consumers | A module requiring `nlink-jp/pathguard` at anything other than its latest tag (a fix to the path judgement reaches a server only through its dependency); a consumer spelling a credential-floor entry in its own non-test Go code (a copy of the list, which is how the nine drifting copies began); a consumer calling `pathguard.Forms` (a path's place is `pathguard.Where`: the last of `Forms` is a middle hop when a chain of links returns to an earlier spelling); gem-agent's or lagent's `internal/sandbox/lane.go` lists differing from pathguard's `testdata/runtime-lists.json`, compared with `go/ast` by `scripts/runtime-lists.go` (ADR-022). Needs `go` for the last part |
 | TOML decoding | A module whose `go.mod` requires `github.com/BurntSushi/toml` or `github.com/pelletier/go-toml` directly, or marks it `// indirect` while its own Go code imports it (ADR-026: read TOML with `nlink-jp/toml`). A module that receives one only through another third-party dependency (markdown-viewer, through viper) is reported, not failed; vendored trees, a repository-local module cache (`.go/`) and `third_party/` are not the module's own code |
 

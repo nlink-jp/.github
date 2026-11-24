@@ -708,7 +708,7 @@ check_tap() {
     tcount=$((tcount + 1))
     if [ "$tver" != "${rver#v}" ]; then
       echo "    $FAIL homebrew-tap: $tname points at $tver, latest release is $rver"
-      echo "         run 'make brew' in that repo (CONVENTIONS.md §Release Checklist step 7)"
+      echo "         run 'make brew' in that repo (CONVENTIONS.md §Release Checklist step 8)"
       terr=1
     fi
   done
