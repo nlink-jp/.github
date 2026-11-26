@@ -303,53 +303,72 @@ mirror_problems() {
 # entries in CHANGELOG.md, where the link is the reader's only route to the
 # record. Nothing resolved a reference, so nothing noticed.
 
-# doc_link_targets FILE — one relative link target per line.
+# doc_link_targets — reads document paths on stdin, one per line, relative to
+# the working directory, and prints "PATH<TAB>TARGET" for each relative link,
+# or "PATH<TAB>" alone (an empty target) for a document it could not open.
 #
 # Code is excluded: a path inside a fenced block or an inline span is shown to
 # the reader as text, not offered as a link, so `docs/adr/0009` in a command
 # example is not a broken reference. External schemes, protocol-relative and
 # absolute paths are left alone — this check resolves what the repository owns.
+# Upstream copies carry their own broken references and are not ours to fix.
+#
+# One awk reads every document, opening and closing each in turn. It used to
+# run once per document from a process substitution inside broken_links, and
+# bash 3.2 keeps those open until the function returns: lib-series/toml's 758
+# documents ran out of descriptors at about the 250th, and the rest went
+# unread with no failure. LC_ALL=C because the patterns are ASCII and a UTF-8
+# locale makes macOS awk give up on a file at its first invalid byte —
+# toml-test's invalid/encoding cases are exactly such files.
 doc_link_targets() {
-  awk '
-    /^[[:space:]]*```/ { fence = !fence; next }
-    fence { next }
+  LC_ALL=C awk '
     {
-      line = $0
-      gsub(/`[^`]*`/, "", line)
-      while (match(line, /\[[^]]*\]\([^)[:space:]]+\)/)) {
-        m = substr(line, RSTART, RLENGTH)
-        line = substr(line, RSTART + RLENGTH)
-        sub(/^\[[^]]*\]\(/, "", m)
-        sub(/\)$/, "", m)
-        sub(/#.*$/, "", m)
-        if (m != "" && m !~ /^[a-zA-Z][a-zA-Z0-9+.-]*:/ && m !~ /^\// ) print m
+      f = $0
+      if (f == "" || f ~ /^(third_party|vendor|Vendor|node_modules)\//) next
+      fence = 0
+      while ((r = (getline line < f)) > 0) {
+        if (line ~ /^[[:space:]]*```/) { fence = !fence; continue }
+        if (fence) continue
+        gsub(/`[^`]*`/, "", line)
+        while (match(line, /\[[^]]*\]\([^)[:space:]]+\)/)) {
+          m = substr(line, RSTART, RLENGTH)
+          line = substr(line, RSTART + RLENGTH)
+          sub(/^\[[^]]*\]\(/, "", m)
+          sub(/\)$/, "", m)
+          sub(/#.*$/, "", m)
+          if (m != "" && m !~ /^[a-zA-Z][a-zA-Z0-9+.-]*:/ && m !~ /^\// ) print f "\t" m
+        }
       }
+      if (r < 0) print f "\t"
+      close(f)
     }
-  ' "$1"
+  '
 }
 
-# broken_links REPO_DIR — one line per link whose target does not exist.
-# Silent when every reference resolves.
+# broken_links REPO_DIR — one line per link whose target does not exist, and
+# one per tracked document that could not be read. Silent when every reference
+# resolves.
 broken_links() {
-  local dir="$1" rel base target
+  local dir="$1" pairs rel base target
   [ -d "$dir" ] || return 0
-  while IFS= read -r rel; do
+  # Here a pathspec's `*` matching slashes is what is wanted: every .md in the
+  # repository, at any depth. core.quotePath=false gives a non-ASCII name as
+  # itself; quoted ("docs/ja/\346...") it names no file.
+  pairs=$(cd "$dir" && git -c core.quotePath=false ls-files '*.md' '*.toml' 2>/dev/null \
+    | doc_link_targets) || { echo "the documents could not be read"; return 0; }
+  # A here-document, not a process substitution: one redirection, closed when
+  # the loop ends.
+  while IFS="$(printf '\t')" read -r rel target; do
     [ -n "$rel" ] || continue
-    # Upstream copies carry their own broken references and are not ours to fix.
-    case "$rel" in
-      third_party/*|vendor/*|Vendor/*|node_modules/*) continue ;;
-    esac
+    if [ -z "$target" ]; then echo "$rel: could not be read"; continue; fi
     base=$(dirname "$rel")
-    while IFS= read -r target; do
-      [ -n "$target" ] || continue
-      # Resolved by cd'ing to the document's own directory, so ../ and ./
-      # behave exactly as they do for a reader following the link. The subshell
-      # keeps the caller's working directory out of it.
-      ( cd "$dir/$base" && [ -e "$target" ] ) || echo "$rel -> $target"
-    done < <(doc_link_targets "$dir/$rel")
-    # Here a pathspec's `*` matching slashes is what is wanted: every .md in
-    # the repository, at any depth.
-  done < <(cd "$dir" && git ls-files '*.md' '*.toml' 2>/dev/null)
+    # Resolved by cd'ing to the document's own directory, so ../ and ./
+    # behave exactly as they do for a reader following the link. The subshell
+    # keeps the caller's working directory out of it.
+    ( cd "$dir/$base" && [ -e "$target" ] ) || echo "$rel -> $target"
+  done <<EOF
+$pairs
+EOF
 }
 
 # --- release-gate form ---------------------------------------------------------

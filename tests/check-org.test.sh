@@ -425,6 +425,45 @@ printf 'see [nothing](README.ijg)\n' > "$LINKS/third_party/upstream/LICENSE.md"
 git -C "$LINKS" add -A >/dev/null 2>&1
 is 'a vendored document is skipped' "$(broken_links "$LINKS")" ''
 
+# Every document is read, however many there are. One process substitution per
+# document stayed open until broken_links returned (bash 3.2 does not close one
+# opened inside a function), so lib-series/toml's 758 tracked .md/.toml ran out
+# of the 256 descriptors macOS gives a shell, and every document after that went
+# unread without a word. The limit is set here so the test does not depend on
+# the shell that runs it.
+LINKS=$(link_repo)
+mkdir -p "$LINKS/many"
+i=0
+while [ "$i" -lt 300 ]; do printf 'x\n' > "$LINKS/many/$i.md"; i=$((i + 1)); done
+printf 'see [nothing](nope.md)\n' > "$LINKS/many/zz-last.md"
+git -C "$LINKS" add -A >/dev/null 2>&1
+is 'a dead link after 300 documents is still named' \
+   "$( (ulimit -n 256; broken_links "$LINKS") 2>&1)" 'many/zz-last.md -> nope.md'
+
+# Bytes that are not UTF-8 are read, not refused. awk under a UTF-8 locale
+# gave up on such a file at the first bad byte (toml-test's invalid/encoding
+# cases), so a link after it was never looked at.
+LINKS=$(link_repo)
+printf 'a = "\377\376"\n# see [nothing](nope.md)\n' > "$LINKS/bad-utf8.toml"
+git -C "$LINKS" add -A >/dev/null 2>&1
+is 'a dead link after a non-UTF-8 byte is named, with nothing on stderr' \
+   "$(LC_ALL=en_US.UTF-8 broken_links "$LINKS" 2>&1)" 'bad-utf8.toml -> nope.md'
+
+# A document whose name is not ASCII is read under its own name: git quotes
+# such a path ("docs/ja/\346...") unless told not to, and the quoted name opens
+# nothing.
+LINKS=$(link_repo)
+printf 'see [nothing](nope.md)\n' > "$LINKS/docs/ja/文書.ja.md"
+git -C "$LINKS" add -A >/dev/null 2>&1
+is 'a document with a non-ASCII name is read' \
+   "$(broken_links "$LINKS" 2>&1)" 'docs/ja/文書.ja.md -> nope.md'
+
+# A document that cannot be read is reported, not taken as having no links.
+LINKS=$(link_repo)
+rm -f "$LINKS/README.ja.md"
+is 'a tracked document that cannot be read is named' \
+   "$(broken_links "$LINKS" 2>&1)" 'README.ja.md: could not be read'
+
 # ---- tap currency: the release a formula/cask points at ---------------------
 # A release nobody receives is not a release: `brew upgrade` reads the formula,
 # and one tool sat two releases behind with every check green, because check 10
