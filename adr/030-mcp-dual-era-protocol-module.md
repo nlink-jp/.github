@@ -204,7 +204,12 @@ relay (mcp-bridge's `inspect`) is not an exception: it uses the module like
 the relay. Test code that stands in for a peer — gem-agent's probe servers
 under `tools/`, lagent's fixture under `bench/`, the e2e harness clients of
 pcap-analyzer-mcp and voice-studio-mcp — is exempt, and the check lists those
-paths by name rather than by pattern.
+paths by name rather than by pattern. *(Amended 2026-11-27: the tests of
+gem-agent's and lagent's `internal/mcp` (`internal/mcp/*_test.go`) are
+exempt too. They stand in for misbehaving peers — one that stops reading,
+exits midway or sends over-long lines — which the module's probe servers do
+not model; tests of a well-behaved peer use the module's probe server
+(gem-agent ADR-0126 §7, lagent ADR-0056 §8).)*
 
 ### 7. Verification
 
