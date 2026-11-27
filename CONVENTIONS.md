@@ -2061,6 +2061,12 @@ When a tool is retired or superseded:
    ```bash
    gh api -X PUT /repos/nlink-jp/<tool-name>/subscription -F ignored=true
    ```
+5. Search the other repositories for the tool. A link into the umbrella
+   (`github.com/nlink-jp/<series>-series/tree/main/<tool-name>`) breaks once the
+   submodule leaves it — point it at `github.com/nlink-jp/<tool-name>`. The
+   setup guides under `docs/` (getting-started, setup-*) list tools to install;
+   drop or replace the archived one there too. ADRs, RFPs and changelogs are
+   records of their time and stay as written.
 
 **Why the move matters.** An archived repo is read-only, so every org-wide
 sweep that walks its umbrella does work that can never be committed — and a
