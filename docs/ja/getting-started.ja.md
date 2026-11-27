@@ -24,7 +24,7 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
 
 ## 2. ツールの前提環境
 
-「そのツールが動くのに外部の何が要るか」で分類しています。**1つのツールが複数に該当することがあります**（例: news-collector は Vertex AI ＋ Slack、shell-agent-v2 はローカルLLM ＋ macOS GUI）。正確な要件は各ツールの README が最終根拠です。
+「そのツールが動くのに外部の何が要るか」で分類しています。**1つのツールが複数に該当することがあります**（例: news-collector は Vertex AI ＋ Slack）。正確な要件は各ツールの README が最終根拠です。
 
 | 前提 | 必要なセットアップ | 対象ツールの例 |
 |------|----------------|-------------|
@@ -33,7 +33,7 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
 | **Vertex AI (Gemini)** | [Vertex AI セットアップ](setup-vertex-ai.ja.md) | gem-agent, gem-query, gem-search, gem-image, gem-rag, gem-summary, gem-transcribe, mail-analyzer, news-collector, ask-gemini-mcp 等 |
 | **ローカルLLM (LM Studio / Ollama)** | [ローカルLLM セットアップ](setup-local-llm.ja.md) | llm-cli, data-analyzer, lite-rag, lite-switch, mail-analyzer-local, slack-monitor, ask-llm-mcp 等 |
 | **Slack / Confluence / Splunk API** | 各ツールのREADMEを参照 | scat, stail, swrite, slack-router, md-to-slack, slack-mcp-extender, scli, confl-cli / splunk-cli, splunk-mcp |
-| **コンテナ (Podman)** | 各READMEのコンテナ手順 | data-toolbox-mcp, pcap-analyzer-mcp（解析サンドボックス）, shell-agent-v2（サンドボックス実行）, cclaude |
+| **コンテナ (Podman)** | 各READMEのコンテナ手順 | data-toolbox-mcp, pcap-analyzer-mcp（解析サンドボックス）, cclaude |
 | **クラウド (GCP / AWS)** | 各READMEのデプロイ手順 | webhook-relay, m5-data-receiver |
 | **macOS (Apple Silicon) 専用** | Homebrew cask か Releases の zip（.app） | active-lens-gui, claude-usage-lens-gui, load-spinner, image-forge / image-forge-gui, grid-edit, instant-translate, share-mounter, url-shelf, zip-porter 等 |
 
@@ -67,7 +67,7 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
   ├─ Gemini を使う（gem-* / mail-analyzer / news-collector 等）
   │   → Vertex AI セットアップ
   │
-  ├─ ローカルLLM を使う（llm-cli / *-local / lite-* / shell-agent-v2 等）
+  ├─ ローカルLLM を使う（llm-cli / *-local / lite-* 等）
   │   → ローカルLLM セットアップ
   │
   ├─ Slack / Confluence / Splunk を操作

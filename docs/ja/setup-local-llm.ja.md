@@ -14,7 +14,6 @@
 | lite-rag | lite-series | Go | ローカルRAG検索 |
 | lite-switch | lite-series | Go | 自然言語分類器 |
 | ask-llm-mcp | util-series | Go | MCP: ローカルLLM セカンドオピニオン |
-| shell-agent-v2 | util-series | Go/React | データ分析デスクトップ（ローカルLLM/Vertex ハイブリッド） |
 | slack-monitor | lab-series | Python | Slackチャンネル要約 |
 
 ## 必要なもの

@@ -14,7 +14,6 @@ This setup is required if you use any of the following tools.
 | lite-rag | lite-series | Go | Local RAG search |
 | lite-switch | lite-series | Go | Natural language classifier |
 | ask-llm-mcp | util-series | Go | MCP: local-LLM second opinions |
-| shell-agent-v2 | util-series | Go/React | Data-analysis desktop (local LLM / Vertex hybrid) |
 | slack-monitor | lab-series | Python | Slack channel summarization |
 
 ## Prerequisites

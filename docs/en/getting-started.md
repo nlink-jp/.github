@@ -29,9 +29,8 @@ source build.
 ## 2. What a tool needs to run
 
 Grouped by "what external thing the tool depends on." **A single tool can fall
-in more than one group** (e.g. news-collector is Vertex AI + Slack;
-shell-agent-v2 is local LLM + macOS GUI). Each tool's README is the final word
-on its requirements.
+in more than one group** (e.g. news-collector is Vertex AI + Slack). Each tool's README is the final
+word on its requirements.
 
 | Prerequisite | Setup needed | Example tools |
 |--------------|--------------|---------------|
@@ -40,7 +39,7 @@ on its requirements.
 | **Vertex AI (Gemini)** | [Vertex AI Setup](setup-vertex-ai.md) | gem-agent, gem-query, gem-search, gem-image, gem-rag, gem-summary, gem-transcribe, mail-analyzer, news-collector, ask-gemini-mcp, etc. |
 | **Local LLM (LM Studio / Ollama)** | [Local LLM Setup](setup-local-llm.md) | llm-cli, data-analyzer, lite-rag, lite-switch, mail-analyzer-local, slack-monitor, ask-llm-mcp, etc. |
 | **Slack / Confluence / Splunk API** | See each tool's README | scat, stail, swrite, slack-router, md-to-slack, slack-mcp-extender, scli, confl-cli / splunk-cli, splunk-mcp |
-| **Container runtime (Podman)** | Container steps in each README | data-toolbox-mcp, pcap-analyzer-mcp (analysis sandbox), shell-agent-v2 (sandboxed execution), cclaude |
+| **Container runtime (Podman)** | Container steps in each README | data-toolbox-mcp, pcap-analyzer-mcp (analysis sandbox), cclaude |
 | **Cloud (GCP / AWS)** | Deployment steps in each README | webhook-relay, m5-data-receiver |
 | **macOS (Apple Silicon) only** | Homebrew cask or the Releases zip (.app) | active-lens-gui, claude-usage-lens-gui, load-spinner, image-forge / image-forge-gui, grid-edit, instant-translate, share-mounter, url-shelf, zip-porter, etc. |
 
@@ -87,7 +86,7 @@ What does the tool you want do?
   ├─ Uses Gemini (gem-* / mail-analyzer / news-collector, ...)
   │   → Vertex AI Setup
   │
-  ├─ Uses a local LLM (llm-cli / *-local / lite-* / shell-agent-v2, ...)
+  ├─ Uses a local LLM (llm-cli / *-local / lite-*, ...)
   │   → Local LLM Setup
   │
   ├─ Drives Slack / Confluence / Splunk

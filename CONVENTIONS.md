@@ -1686,7 +1686,8 @@ The next three subsections cover what's different per framework.
 
 #### Wails (Go + WebKit)
 
-Used by: `shell-agent-v2`, `csv-editor`. Pattern: `wails build`
+Used by: no active app — the last two, `shell-agent-v2` and `csv-editor`,
+are archived. Pattern: `wails build`
 emits an ad-hoc-signed `.app` under `build/bin/`, then a post-build
 script applies Developer ID signing.
 
@@ -1985,7 +1986,7 @@ Reference projects (one per framework, look at these when in doubt):
 
 | Framework | Reference project |
 |---|---|
-| Wails | [shell-agent-v2](https://github.com/nlink-jp/shell-agent-v2) |
+| Wails | [shell-agent-v2](https://github.com/nlink-jp/shell-agent-v2) (archived; no active Wails app) |
 | Tauri | [mail-analyzer-gui](https://github.com/nlink-jp/mail-analyzer-gui) |
 | Swift SPM | [instant-translate](https://github.com/nlink-jp/instant-translate) |
 | Go CLI (for contrast) | [splunk-cli](https://github.com/nlink-jp/splunk-cli) |
