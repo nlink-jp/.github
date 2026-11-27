@@ -30,8 +30,8 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
 |------|----------------|-------------|
 | **認証情報なし・オフライン** | 追加準備不要 | json-to-table, json-filter, csv-to-json, rex, sdate, jstats, jviz, lookup, eml-to-jsonl, msg-to-jsonl, markdown-viewer, instant-translate と、lookup 系の大半（tor-exit-lookup, icloud-relay-lookup, mac-lookup, whois-lookup, doh-lookup, rdns-lookup） |
 | **サードパーティのAPIキー/トークン** | 各サービスでキーを取得（手順は各README） | abuse-lookup（AbuseIPDB キー）, urlscan-lookup（urlscan.io キー）, asn-lookup（IPinfo トークン。DB取得時のみ、照合はオフライン）, malware-lookup（abuse.ch キーは任意） |
-| **Vertex AI (Gemini)** | [Vertex AI セットアップ](setup-vertex-ai.ja.md) | gem-agent, gem-query, gem-search, gem-image, gem-rag, gem-summary, gem-transcribe, mail-analyzer, news-collector, ask-gemini-mcp 等 |
-| **ローカルLLM (LM Studio / Ollama)** | [ローカルLLM セットアップ](setup-local-llm.ja.md) | llm-cli, data-analyzer, lite-rag, lite-switch, mail-analyzer-local, slack-monitor, ask-llm-mcp 等 |
+| **Vertex AI (Gemini)** | [Vertex AI セットアップ](setup-vertex-ai.ja.md) | gem-agent, gem-query, gem-search, gem-image, gem-rag, gem-summary, gem-scribe, mail-analyzer, news-collector, ask-gemini-mcp 等 |
+| **ローカルLLM (LM Studio / Ollama)** | [ローカルLLM セットアップ](setup-local-llm.ja.md) | lagent, data-analyzer, lite-rag, lite-switch, mail-analyzer-local, slack-monitor, ask-llm-mcp 等 |
 | **Slack / Confluence / Splunk API** | 各ツールのREADMEを参照 | scat, stail, swrite, slack-router, md-to-slack, slack-mcp-extender, scli, confl-cli / splunk-cli, splunk-mcp |
 | **コンテナ (Podman)** | 各READMEのコンテナ手順 | data-toolbox-mcp, pcap-analyzer-mcp（解析サンドボックス）, cclaude |
 | **クラウド (GCP / AWS)** | 各READMEのデプロイ手順 | webhook-relay, m5-data-receiver |
@@ -46,7 +46,7 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
 - **MCP サーバー**: Claude Code などの AI エージェントに登録して使う。多くは `<tool> mcp` で stdio 起動し、エージェント側の MCP 設定に登録します。
   - 専用MCP: ask-gemini-mcp, ask-llm-mcp, data-toolbox-mcp, pcap-analyzer-mcp, splunk-mcp, chrome-pilot-mcp, voice-studio-mcp, video-studio-mcp
   - CLI兼MCP: lookup 系全般（asn-lookup, abuse-lookup, tor-exit-lookup, icloud-relay-lookup, mac-lookup, whois-lookup, doh-lookup, rdns-lookup, malware-lookup, urlscan-lookup）, image-forge
-  - MCPプロキシ: mcp-guardian（ガバナンス）, slack-mcp-extender（公式 Slack MCP の拡張）
+  - MCP中継: mcp-bridge（stdio クライアントを OAuth 必須の HTTP サーバへ）, slack-mcp-extender（公式 Slack MCP の拡張）
   - **MCPサーバーの前提環境は、その裏で使うサービス（§2）に従います**（例: ask-gemini-mcp は Vertex AI、ask-llm-mcp はローカルLLM）。
   - どの MCP をいつ使うかの選択指針は [mcp-tactics](https://github.com/nlink-jp/mcp-tactics) Skill にまとまっています。
 - **Claude Code Skill**: 組織のワークフロー（調査・議事録・規定レビュー等）を Claude Code / claude.ai のスラッシュコマンドとして使う形態。skills-series が該当します（compliance-review, incident-research, incident-review, meeting-notes, service-research, rfp, mcp-tactics）。導入は §1 のとおり skill zip を展開するだけで、バイナリのビルドは不要です。
@@ -67,7 +67,7 @@ brew install --cask nlink-jp/tap/<name>   # GUI アプリ
   ├─ Gemini を使う（gem-* / mail-analyzer / news-collector 等）
   │   → Vertex AI セットアップ
   │
-  ├─ ローカルLLM を使う（llm-cli / *-local / lite-* 等）
+  ├─ ローカルLLM を使う（lagent / *-local / lite-* 等）
   │   → ローカルLLM セットアップ
   │
   ├─ Slack / Confluence / Splunk を操作

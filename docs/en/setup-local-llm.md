@@ -8,7 +8,7 @@ This setup is required if you use any of the following tools.
 
 | Tool | Series | Language | Description |
 |------|--------|----------|-------------|
-| llm-cli | cli-series | Go | Local LLM chat CLI |
+| lagent | cli-series | Go | CLI agent runtime |
 | data-analyzer | util-series | Go | Large-scale JSON analysis |
 | mail-analyzer-local | util-series | Go | Email analysis (local version) |
 | lite-rag | lite-series | Go | Local RAG search |
@@ -113,21 +113,16 @@ If the loaded model name is returned as JSON, the setup is successful.
 
 Most tools connect to `http://localhost:1234/v1` by default. No special configuration is needed, but you may need to specify the model name.
 
-**Example environment variables (for llm-cli):**
+**Example (lagent, `~/.config/lagent/config.toml`):**
 
-**Windows (PowerShell):**
-
-```powershell
-$env:LLM_CLI_MODEL = "qwen3-8b"
+```toml
+[llm]
+provider = "lmstudio"
+base_url = "http://localhost:1234/v1"
+model    = "qwen3-8b"
 ```
 
-**macOS (Terminal):**
-
-```bash
-export LLM_CLI_MODEL="qwen3-8b"
-```
-
-Refer to each tool's README for the specific environment variable names.
+Refer to each tool's README for its configuration keys and environment variable names.
 
 ## Ollama (Alternative)
 

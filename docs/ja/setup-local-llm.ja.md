@@ -8,7 +8,7 @@
 
 | ツール | シリーズ | 言語 | 説明 |
 |-------|--------|------|------|
-| llm-cli | cli-series | Go | ローカルLLM チャットCLI |
+| lagent | cli-series | Go | CLI エージェントランタイム |
 | data-analyzer | util-series | Go | 大規模JSON分析 |
 | mail-analyzer-local | util-series | Go | メール分析（ローカル版） |
 | lite-rag | lite-series | Go | ローカルRAG検索 |
@@ -113,21 +113,16 @@ curl http://localhost:1234/v1/models
 
 多くのツールはデフォルトで `http://localhost:1234/v1` に接続します。特別な設定は不要ですが、モデル名の指定が必要な場合があります。
 
-**環境変数の例（llm-cli の場合）:**
+**設定の例（lagent の場合、`~/.config/lagent/config.toml`）:**
 
-**Windows（PowerShell）:**
-
-```powershell
-$env:LLM_CLI_MODEL = "qwen3-8b"
+```toml
+[llm]
+provider = "lmstudio"
+base_url = "http://localhost:1234/v1"
+model    = "qwen3-8b"
 ```
 
-**macOS（Terminal）:**
-
-```bash
-export LLM_CLI_MODEL="qwen3-8b"
-```
-
-各ツールの環境変数名は README を参照してください。
+各ツールの設定キーと環境変数名は README を参照してください。
 
 ## Ollama（代替）
 

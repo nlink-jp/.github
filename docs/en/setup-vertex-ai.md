@@ -14,7 +14,7 @@ This setup is required if you use any of the following tools.
 | gem-image | util-series | Go | AI image generation |
 | gem-rag | util-series | Python | RAG search |
 | gem-summary | util-series | Go | Text summarisation |
-| gem-transcribe | util-series | Python | Audio transcription |
+| gem-scribe | util-series | Go | Audio transcription |
 | mail-analyzer | util-series | Go | Suspicious email analysis |
 | ask-gemini-mcp | util-series | Go | MCP: Gemini second opinions |
 | news-collector | cybersecurity-series | Python | News collection |

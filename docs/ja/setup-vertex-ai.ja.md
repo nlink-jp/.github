@@ -14,7 +14,7 @@ Google Cloud の Vertex AI を使うツールのための環境構築手順で�
 | gem-image | util-series | Go | AI画像生成 |
 | gem-rag | util-series | Python | RAG検索 |
 | gem-summary | util-series | Go | テキスト要約 |
-| gem-transcribe | util-series | Python | 音声文字起こし |
+| gem-scribe | util-series | Go | 音声文字起こし |
 | mail-analyzer | util-series | Go | 不審メール分析 |
 | ask-gemini-mcp | util-series | Go | MCP: Gemini セカンドオピニオン |
 | news-collector | cybersecurity-series | Python | ニュース収集 |
