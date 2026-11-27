@@ -50,7 +50,7 @@ one in two variants:
 | Server skeleton (`internal/mcpserver`, `jsonrpc` package) | 13 | data-toolbox-mcp, pcap-analyzer-mcp, bigquery-mcp, splunk-mcp, chrome-pilot-mcp, ask-gemini-mcp, ask-llm-mcp, report-studio-mcp, gem-scribe, image-forge, video-studio-mcp, voice-scribe, voice-studio-mcp |
 | Lookup skeleton, negotiating (`internal/mcp/server.go`) | 12 | abuse, asn, cert, doh, icloud-relay, mac, malware, rdns, tor-exit, urlscan, vpn, whois -lookup |
 | Lookup skeleton, fixed version (`internal/mcp/server.go`) | 7 | cve, gti, opencti, otx, shodan -lookup, brave-search, web-fetch |
-| Clients | 3 | gem-agent, lagent, shell-agent-v2 |
+| Clients | 3 | gem-agent, lagent, shell-agent-v2 (archived on 2026-11-27 instead of migrated; see §5) |
 | HTTP relays (stdio ⇄ Streamable HTTP) | 2 | mcp-bridge, slack-mcp-extender |
 
 The families have drifted. On 2026-11-27 the twelve negotiating lookup servers
@@ -189,7 +189,9 @@ breaks:
 
 1. The module, released.
 2. mcp-bridge and slack-mcp-extender.
-3. gem-agent, lagent, shell-agent-v2.
+3. gem-agent, lagent. *(Amended 2026-11-27: shell-agent-v2 was archived instead of migrated — its MCP support
+   started the archived mcp-guardian as a child, and the operator chose to retire the app rather than carry a
+   client for a frozen peer.)*
 4. The servers, family by family (the lookup families first: they share one
    shape, so the first migration is the reference for the rest).
 
@@ -214,7 +216,7 @@ migration; a peer whose era changed amends this ADR's table.
 
 ## Consequences
 
-- Thirty-two servers, three clients and two relays change, each in its own
+- Thirty-two servers, two clients (shell-agent-v2 was archived instead) and two relays change, each in its own
   release. The servers' tool code does not.
 - The protocol is implemented once. A defect like the version echo is fixed
   in one place and reaches every consumer through its next release (as with
