@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** |
+| Status | **Accepted** — §1 and §2 (relays) amended 2026-11-27: relays pass their client's era through instead of converting it |
 | Date | 2026-11-27 |
 | Binds | organization |
 | Decision makers | nlink-jp maintainers |
@@ -106,8 +106,19 @@ the code of both relays). What breaks, in the order it can happen:
 Servers answer legacy clients (`initialize`, negotiated per §3) and
 modern clients (per-request `_meta`) on the same stdio process, as the
 specification allows. Clients probe and fall back as the specification
-prescribes. Relays are dual-era on both faces: toward their client as a
-server, toward their upstream as a client. No implementation is modern-only;
+prescribes. Relays pass the era their client opens through to the upstream
+unchanged, and add what the specification requires of an HTTP client (the
+headers derived from the body, `x-mcp-header` mirroring, removing tools with
+invalid marks) — they neither convert the era nor answer `initialize` or
+`server/discover` themselves. A relay is therefore dual-era whenever its
+client is; a legacy-only client reaches a modern-only upstream only after its
+own migration. *(Amended 2026-11-27: the first text read "dual-era on both
+faces: toward their client as a server, toward their upstream as a client",
+which only an era-converting relay meets. The relays' design — mcp-bridge
+ADR-0008, slack-mcp-extender ADR-0005 — chose pass-through, because
+conversion makes the relay a protocol endpoint and some modern results, such
+as `input_required`, have no legacy form. Every upstream measured on
+2026-11-27 still accepts the legacy era.)* No implementation is modern-only;
 dropping legacy is a later decision of its own, taken when measurement shows
 no peer the fleet uses still needs it.
 
@@ -135,8 +146,11 @@ nothing else:
   from the body (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name`) and the
   `Mcp-Param-{Name}` headers for every parameter a tool's schema marks with
   `x-mcp-header`, both with the Base64 sentinel encoding; and the `400`-body
-  inspection. On HTTP to a legacy upstream, the `MCP-Protocol-Version` header
-  the earlier revisions already require.
+  inspection, for a client that chooses its era itself over HTTP (such as
+  mcp-bridge's `inspect`) — a pass-through relay instead delivers the
+  upstream's answer, so that its own client decides (§1). On HTTP to a legacy
+  upstream, the `MCP-Protocol-Version` header the earlier revisions already
+  require.
 
 A server keeps its tools, their schemas and their handlers; the work-dir
 judgement stays in `nlink-jp/pathguard` (ADR-022). The module is a new
