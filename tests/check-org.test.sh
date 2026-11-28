@@ -902,6 +902,24 @@ mcp_req_case 'a commented-out requirement is not one' '' \
 mcp_req_case 'another protocol layer fails, beside the module too' 'third-party github.com/mark3labs/mcp-go|third-party github.com/modelcontextprotocol/go-sdk' \
   $'module x\n\nrequire (\n\tgithub.com/nlink-jp/mcp v0.3.0\n\tgithub.com/mark3labs/mcp-go v0.40.0\n\tgithub.com/modelcontextprotocol/go-sdk v1.0.0 // indirect\n)\n'
 
+# The conventions module (ADR-031 §3) is held to its own floor.
+mcptool_req_case() {
+  printf '%s\n' "$3" > "$TMP/mcptool-go.mod"
+  is "$1" "$(mcptool_require_findings "$TMP/mcptool-go.mod" v0.1.1 | paste -sd'|' -)" "$2"
+}
+mcptool_req_case 'mcptool at the floor is nothing to report' '' \
+  $'module x\n\nrequire (\n\tgithub.com/nlink-jp/mcp v0.4.0\n\tgithub.com/nlink-jp/mcptool v0.1.1\n)\n'
+mcptool_req_case 'mcptool above the floor is nothing to report' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n'
+mcptool_req_case 'mcptool below the floor is stale' 'stale v0.1.0' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.0\n'
+mcptool_req_case 'nlink-jp/mcp alone is not mcptool' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp v0.1.0\n'
+mcptool_req_case 'a commented-out mcptool requirement is not one' '' \
+  $'module x\n\n// require github.com/nlink-jp/mcptool v0.0.1\n'
+mcp_req_case 'mcptool is not the protocol module' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.0.1\n'
+
 # A repository with every kind of file §6 reads and does not read.
 _mr="$TMP/mcp-repo"; mkdir -p "$_mr/internal/mcp" "$_mr/scripts" "$_mr/vendor/x" "$_mr/sub/third_party/y" "$_mr/docs"
 printf '%s\n' 'package mcp' 'func h(m string) { switch m {' '	case "initialize":' '	}}' > "$_mr/internal/mcp/server.go"

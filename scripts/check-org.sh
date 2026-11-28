@@ -687,6 +687,8 @@ toml_third_party() {
 # §6's "newest tag"). Raised only for a release every consumer must have, in
 # the same commit as ADR-031 §3's table.
 MCP_FLOOR=v0.3.0
+# The conventions module's floor (ADR-031 §3), under the same rule.
+MCPTOOL_FLOOR=v0.1.1
 
 MCP_EXEMPT_FILES=(
   cli-series/gem-agent/tools/coverageprobe/serve.go
@@ -725,6 +727,18 @@ mcp_require_findings() {
     printf 'stale %s\n' "$ver"
   fi
   grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E "$MCP_THIRD_PARTY" | sort -u | sed 's/^/third-party /' || true
+}
+
+# mcptool_require_findings GOMOD FLOOR -> "stale <version>" when the module
+# requires nlink-jp/mcptool below FLOOR. Commented-out lines are not
+# requirements. Nothing when it does not require mcptool.
+mcptool_require_findings() {
+  local gm="$1" floor="$2" ver
+  [ -f "$gm" ] || return 0
+  ver=$(grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E 'github\.com/nlink-jp/mcptool v[^[:space:]]+' | awk '{print $2}' | head -1 || true)
+  if [ -n "$ver" ] && mcp_version_below "$ver" "$floor"; then
+    printf 'stale %s\n' "$ver"
+  fi
 }
 
 # mcp_version_below A B -> status 0 when version A (vX.Y.Z, any suffix after
@@ -821,7 +835,7 @@ mcp_stale_names() {
 # Status 1 when it fails; a check it cannot run adds to $skipped instead.
 check_mcp_protocol() {
   local dest="$1" repos="$2" mcpdir latest series gm cdir cname kind what
-  local err=0 count=0 spell="" read="" hand=0 r rel s n
+  local err=0 count=0 tcount=0 spell="" read="" hand=0 r rel s n
   echo "==> MCP protocol module (nlink-jp/mcp, ADR-030 §6)"
   mcpdir="$dest/lib-series/mcp"
   if [ ! -e "$mcpdir/.git" ]; then  # a submodule's .git is a file
@@ -852,6 +866,12 @@ check_mcp_protocol() {
             err=1 ;;
         esac
       done < <(mcp_require_findings "$gm" "$MCP_FLOOR")
+      grep -v -E '^[[:space:]]*//' "$gm" | grep -q -E 'github\.com/nlink-jp/mcptool v' && tcount=$((tcount + 1))
+      while read -r kind what; do
+        [ "$kind" = stale ] || continue
+        echo "    $FAIL $cname requires nlink-jp/mcptool $what, below the floor $MCPTOOL_FLOOR (ADR-031 §3)"
+        err=1
+      done < <(mcptool_require_findings "$gm" "$MCPTOOL_FLOOR")
     done
   done
   while IFS= read -r r; do
@@ -879,6 +899,7 @@ check_mcp_protocol() {
     return 1
   fi
   echo "    $PASS mcp: $count consumer(s) at or above the floor $MCP_FLOOR (newest $latest), no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
+  echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR (ADR-031 §3)"
 }
 
 # --- tap currency --------------------------------------------------------------

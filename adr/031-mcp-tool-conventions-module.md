@@ -120,7 +120,7 @@ have raises no floor; a consumer takes it with its next change.
 | Module | Floor | Why |
 |---|---|---|
 | `github.com/nlink-jp/mcp` | v0.3.0 | Every consumer is on it (2026-11-28); v0.3.0 answers calls received before end of input, which the servers' piped use relies on |
-| the conventions module | its first release | Set when the first server migrates |
+| `github.com/nlink-jp/mcptool` | v0.1.1 | Set when the first server migrated (asn-lookup v0.5.0, 2026-11-28); v0.1.1 refuses an argument type with a pointer-only cycle behind a slice or map (`[]P`, `type P *P`), which v0.1.0 registered and whose call then looped for ever |
 
 `check-org.sh` holds the same floors, changed in the same commit as this
 table.
