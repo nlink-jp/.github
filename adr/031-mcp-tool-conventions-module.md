@@ -120,9 +120,9 @@ table.
 ### 4. Only test programs are named
 
 ADR-030 §6 keeps naming, by file, test programs outside `_test.go` that stand
-in for a peer. It names no line of shipping code. nlink-jp/mcp's `Classify`
-reports whether a legacy upstream refused the era probe, so the relays no
-longer spell the method; until both relays release on that version, their
+in for a peer. It names no line of shipping code. nlink-jp/mcp's `Tracker`
+reports whether the request a legacy upstream refused was the era probe
+(`IsEraProbe`, module v0.4.0), so the relays no longer spell the method; until both relays release on that version, their
 named lines stay, and the check reports them as `[!!]` once they spell it no
 more.
 

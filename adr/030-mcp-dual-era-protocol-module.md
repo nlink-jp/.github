@@ -269,7 +269,8 @@ The require is a **floor**, not the newest tag: every consumer requires at least
 the floor ADR-031 §3 records, raised only when a release fixes something every
 consumer must have. No line of shipping code is named: the relays' named lines
 above stay until both relays release on the nlink-jp/mcp version whose
-`Classify` reports a refused era probe, and are dropped by the next amendment.
+`Tracker` reports the era probe (`IsEraProbe`, v0.4.0), and are dropped by the
+next amendment.
 
 ### 7. Verification
 
