@@ -879,6 +879,60 @@ toml_case 'a commented-out requirement is not one' '' \
 toml_case 'pelletier v1 required directly fails' 'fail github.com/pelletier/go-toml' \
   $'module x\n\nrequire github.com/pelletier/go-toml v1.9.5\n'
 
+# ---- MCP protocol module: ADR-030 §6 -------------------------------------------
+# mcp_req_case LABEL WANT GO.MOD-BODY
+mcp_req_case() {
+  printf '%s\n' "$3" > "$TMP/mcp-go.mod"
+  is "$1" "$(mcp_require_findings "$TMP/mcp-go.mod" v0.3.0 | paste -sd'|' -)" "$2"
+}
+mcp_req_case 'the newest tag is nothing to report' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp v0.3.0\n'
+mcp_req_case 'an older tag is stale' 'stale v0.2.0' \
+  $'module x\n\nrequire (\n\tgithub.com/nlink-jp/mcp v0.2.0\n)\n'
+mcp_req_case 'a pseudo-version is not the newest tag' 'stale v0.3.1-0.20261128000000-abcdef123456' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp v0.3.1-0.20261128000000-abcdef123456\n'
+mcp_req_case 'mcp-bridge is not the module' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp-bridge v0.4.4\n'
+mcp_req_case 'a commented-out requirement is not one' '' \
+  $'module x\n\n// require github.com/nlink-jp/mcp v0.1.0\n'
+mcp_req_case 'another protocol layer fails, beside the module too' 'third-party github.com/mark3labs/mcp-go|third-party github.com/modelcontextprotocol/go-sdk' \
+  $'module x\n\nrequire (\n\tgithub.com/nlink-jp/mcp v0.3.0\n\tgithub.com/mark3labs/mcp-go v0.40.0\n\tgithub.com/modelcontextprotocol/go-sdk v1.0.0 // indirect\n)\n'
+
+# A repository with every kind of file §6 reads and does not read.
+_mr="$TMP/mcp-repo"; mkdir -p "$_mr/internal/mcp" "$_mr/scripts" "$_mr/vendor/x" "$_mr/sub/third_party/y" "$_mr/docs"
+printf '%s\n' 'package mcp' 'func h(m string) { switch m {' '	case "initialize":' '	}}' > "$_mr/internal/mcp/server.go"
+printf '%s\n' 'package mcp' 'var line = `{"method":"initialize"}`' > "$_mr/internal/mcp/server_test.go"
+printf '%s\n' 'package mcp' 'var n = "notifications/initialized"' 'var w = "initializer"' > "$_mr/internal/mcp/names.go"
+printf '%s\n' "echo '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"server/discover\"}'" "sh -c \"printf '{\\\"method\\\":\\\"initialize\\\"}'\"" > "$_mr/scripts/e2e.sh"
+printf '%s\n' "send(method='initialize')" > "$_mr/scripts/smoke.py"
+printf '%s\n' 'smoke:' "	printf '{\"method\":\"initialize\"}' | ./dist/x" > "$_mr/sub/Makefile"
+printf '%s\n' 'package x' 'var s = "initialize"' > "$_mr/vendor/x/x.go"
+printf '%s\n' 'package y' 'var s = "initialize"' > "$_mr/sub/third_party/y/y.go"
+printf '%s\n' '`{"method":"initialize"}`' > "$_mr/docs/README.md"
+git -C "$_mr" init -q && git -C "$_mr" add -A
+printf '%s\n' 'package mcp' 'var s = "initialize"' > "$_mr/internal/mcp/untracked.go"
+is 'the handshake is found in the code that ships, scripts, Python and Makefiles only' \
+  "$(mcp_handshake_spellings "$_mr" | cut -d: -f1,2 | sort | paste -sd' ' -)" \
+  'internal/mcp/server.go:3 scripts/e2e.sh:1 scripts/e2e.sh:2 scripts/smoke.py:1 sub/Makefile:2'
+
+MCP_EXEMPT_FILES=(a-series/x/scripts/e2e.sh a-series/gone/scripts/e2e.sh)
+MCP_EXEMPT_LINES=("a-series/relay/t.go"$'\t''if out.method == "server/discover" {' "a-series/relay/u.go"$'\t''if x == "initialize" {')
+mcp_is_exempt() { if mcp_exempt "$1"; then echo yes; else echo no; fi; }
+is 'a named file is exempt at any line' "$(mcp_is_exempt 'a-series/x/scripts/e2e.sh:40:REQ={"method":"initialize"}')" yes
+is 'a named line is exempt whatever its indentation' "$(mcp_is_exempt $'a-series/relay/t.go:345:\t\tif out.method == "server/discover" {')" yes
+is 'another line of a file named by line is not' "$(mcp_is_exempt 'a-series/relay/t.go:12:	return "initialize"')" no
+is 'a file of the same name elsewhere is not' "$(mcp_is_exempt 'a-series/y/scripts/e2e.sh:1:"initialize"')" no
+_mread=$'a-series/x\na-series/gone\na-series/relay'
+is 'a name that no longer spells the handshake is reported' \
+  "$(mcp_stale_names $'a-series/x/scripts/e2e.sh:1:"initialize"\na-series/relay/t.go:345:\t\tif out.method == "server/discover" {' "$_mread" | paste -sd'|' -)" \
+  'a-series/gone/scripts/e2e.sh|a-series/relay/u.go: if x == "initialize" {'
+is 'a path that only ends in a named path does not keep the name' \
+  "$(mcp_stale_names 'b/a-series/x/scripts/e2e.sh:1:"initialize"' "$_mread" | head -1)" 'a-series/x/scripts/e2e.sh'
+is 'a name in a repository that was not read is not judged' \
+  "$(mcp_stale_names 'a-series/x/scripts/e2e.sh:1:"initialize"' 'a-series/x' | paste -sd'|' -)" ''
+is 'a repository whose name only begins like the named one does not count as read' \
+  "$(mcp_stale_names '' 'a-series/xy' | paste -sd'|' -)" ''
+
 # ---- ungated_release_targets: a Go release is built past govulncheck -----------
 # gate_is LABEL EXPECTED MAKEFILE-BODY — EXPECTED is the ungated targets, space-joined.
 gate_is() {

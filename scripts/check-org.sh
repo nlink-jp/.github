@@ -673,6 +673,189 @@ toml_third_party() {
   done < <(grep -E 'github\.com/(BurntSushi/toml|pelletier/go-toml)' "$gm" | grep -v -E '^[[:space:]]*//' || true)
 }
 
+# --- MCP protocol module (organization ADR-030 §6) -----------------------------
+# The MCP protocol lives in github.com/nlink-jp/mcp. Twelve servers echoing the
+# requested version was one of several places where copies of the same protocol
+# code had misread the specification differently. What can rot silently: a
+# consumer left on an old tag, a server built on another protocol layer, and
+# code outside the module spelling the handshake itself again.
+#
+# The names below are ADR-030 §6's, and change only with it: a test program
+# outside _test.go that stands in for a peer is named by file; a line in code
+# that ships is named by its text, so any other spelling in that file fails.
+MCP_EXEMPT_FILES=(
+  cli-series/gem-agent/tools/coverageprobe/serve.go
+  cli-series/gem-agent/tools/evidenceprobe/serve.go
+  cli-series/lagent/bench/mcpfixture/main.go
+  cli-series/lagent/bench/mcpfixture/tickets.go
+  cybersecurity-series/doh-lookup/scripts/e2e.sh
+  cybersecurity-series/malware-lookup/scripts/e2e.sh
+  cybersecurity-series/otx-lookup/scripts/e2e.sh
+  cybersecurity-series/rdns-lookup/scripts/e2e.sh
+  util-series/brave-search/scripts/e2e.sh
+  util-series/web-fetch/scripts/e2e.sh
+)
+# path<TAB>the line's text without its indentation
+MCP_EXEMPT_LINES=(
+  "util-series/mcp-bridge/internal/transport/streamhttp.go"$'\t''if out.method == "server/discover" {'
+  "chatops-series/slack-mcp-extender/internal/transport/sse.go"$'\t''if out.method == "server/discover" {'
+)
+MCP_THIRD_PARTY='github\.com/(mark3labs/mcp-go|modelcontextprotocol/go-sdk)'
+
+# mcp_latest_tag DIR -> the newest version tag of the module's checkout, by
+# version order (not the tag HEAD happens to sit on).
+mcp_latest_tag() {
+  git -C "$1" tag --list 'v*' --sort=-v:refname 2>/dev/null | head -1 || true
+}
+
+# mcp_require_findings GOMOD LATEST -> "stale <version>" when the module
+# requires nlink-jp/mcp at another version than LATEST, and "third-party
+# <module>" for each other MCP protocol layer it requires. Commented-out lines
+# are not requirements. Nothing when the module requires neither.
+mcp_require_findings() {
+  local gm="$1" latest="$2" ver
+  [ -f "$gm" ] || return 0
+  ver=$(grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E 'github\.com/nlink-jp/mcp v[^[:space:]]+' | awk '{print $2}' | head -1 || true)
+  if [ -n "$ver" ] && [ "$ver" != "$latest" ]; then
+    printf 'stale %s\n' "$ver"
+  fi
+  grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E "$MCP_THIRD_PARTY" | sort -u | sed 's/^/third-party /' || true
+}
+
+# mcp_handshake_spellings REPO -> "path:line:text" (path relative to REPO) for
+# each quoted `initialize` or `server/discover` in what ADR-030 §6 reads: the
+# tracked Go files other than _test.go, shell scripts, Python files and
+# Makefiles, outside vendor/ and third_party/. Submodules are their own
+# repositories and are read on their own.
+mcp_handshake_spellings() {
+  git -C "$1" -c core.quotePath=false grep -n -I -E "(\"|'|\\\\\")(initialize|server/discover)(\\\\\"|\"|')" -- \
+    '*.go' '*.sh' '*.py' '*Makefile' '*.mk' \
+    ':(exclude)*_test.go' ':(exclude)vendor/*' ':(exclude)*/vendor/*' \
+    ':(exclude)third_party/*' ':(exclude)*/third_party/*' 2>/dev/null || true
+}
+
+# mcp_trim TEXT -> TEXT without leading and trailing white space.
+mcp_trim() {
+  local s="$1"
+  s="${s#"${s%%[![:space:]]*}"}"
+  s="${s%"${s##*[![:space:]]}"}"
+  printf '%s' "$s"
+}
+
+# mcp_exempt SPELLING -> true when "path:line:text" (path relative to the org
+# root) is named in ADR-030 §6.
+mcp_exempt() {
+  local path="${1%%:*}" rest text e
+  rest="${1#*:}"
+  text=$(mcp_trim "${rest#*:}")
+  for e in "${MCP_EXEMPT_FILES[@]}"; do
+    [ "$path" = "$e" ] && return 0
+  done
+  for e in "${MCP_EXEMPT_LINES[@]}"; do
+    [ "$path" = "${e%%$'\t'*}" ] && [ "$text" = "${e#*$'\t'}" ] && return 0
+  done
+  return 1
+}
+
+# mcp_stale_names SPELLINGS READ -> each name of ADR-030 §6 that no spelling in
+# SPELLINGS (lines of "path:line:text", paths relative to the org root) uses
+# any more; a line name is printed as "path: text". Only names inside the
+# repositories in READ (paths relative to the org root, one per line) are
+# judged: a repository that was not read says nothing about its names.
+mcp_name_read() {
+  local r
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    case "$1" in "$r"/*) return 0 ;; esac
+  done <<< "$2"
+  return 1
+}
+mcp_stale_names() {
+  local all="$1" read="$2" e path text line used
+  for e in "${MCP_EXEMPT_FILES[@]}"; do
+    mcp_name_read "$e" "$read" || continue
+    case $'\n'"$all" in
+      *$'\n'"$e:"*) ;;
+      *) printf '%s\n' "$e" ;;
+    esac
+  done
+  for e in "${MCP_EXEMPT_LINES[@]}"; do
+    path="${e%%$'\t'*}" text="${e#*$'\t'}" used=0
+    mcp_name_read "$path" "$read" || continue
+    while IFS= read -r line; do
+      [ "${line%%:*}" = "$path" ] || continue
+      line="${line#*:}"
+      [ "$(mcp_trim "${line#*:}")" = "$text" ] && { used=1; break; }
+    done <<< "$all"
+    [ "$used" -eq 1 ] || printf '%s: %s\n' "$path" "$text"
+  done
+}
+
+# check_mcp_protocol DEST REPOS — the ADR-030 §6 check over the org root DEST
+# and REPOS (absolute paths, one per line, as series_repos prints them).
+# Status 1 when it fails; a check it cannot run adds to $skipped instead.
+check_mcp_protocol() {
+  local dest="$1" repos="$2" mcpdir latest series gm cdir cname kind what
+  local err=0 count=0 spell="" read="" hand=0 r rel s n
+  echo "==> MCP protocol module (nlink-jp/mcp, ADR-030 §6)"
+  mcpdir="$dest/lib-series/mcp"
+  if [ ! -e "$mcpdir/.git" ]; then  # a submodule's .git is a file
+    echo "    $WARN lib-series/mcp not found locally — NOT checked"
+    skipped=$((skipped + 1))
+    return 0
+  fi
+  latest=$(mcp_latest_tag "$mcpdir")
+  if [ -z "$latest" ]; then
+    echo "    $WARN lib-series/mcp has no version tag — NOT checked"
+    skipped=$((skipped + 1))
+    return 0
+  fi
+  for series in "${SERIES[@]}"; do
+    for gm in "$dest/$series"/*/go.mod; do
+      [ -f "$gm" ] || continue
+      cdir=$(dirname "$gm")
+      [ "$cdir" = "$mcpdir" ] && continue
+      cname="${cdir#"$dest"/}"
+      grep -v -E '^[[:space:]]*//' "$gm" | grep -q -E 'github\.com/nlink-jp/mcp v' && count=$((count + 1))
+      while read -r kind what; do
+        case "$kind" in
+          stale)
+            echo "    $FAIL $cname requires nlink-jp/mcp $what, latest is $latest"
+            err=1 ;;
+          third-party)
+            echo "    $FAIL $cname requires $what (the MCP protocol comes from github.com/nlink-jp/mcp)"
+            err=1 ;;
+        esac
+      done < <(mcp_require_findings "$gm" "$latest")
+    done
+  done
+  while IFS= read -r r; do
+    [ -n "$r" ] && [ "$r" != "$mcpdir" ] || continue
+    rel="${r#"$dest"/}"
+    read="$read$rel"$'\n'
+    while IFS= read -r s; do
+      [ -n "$s" ] && spell="$spell$rel/$s"$'\n'
+    done < <(mcp_handshake_spellings "$r")
+  done <<< "$repos"
+  while IFS= read -r s; do
+    [ -n "$s" ] || continue
+    mcp_exempt "$s" && continue
+    if [ "$hand" -eq 0 ]; then
+      echo "    $FAIL the handshake is spelled outside nlink-jp/mcp (ADR-030 §6 names the only exceptions):"
+      hand=1
+    fi
+    echo "      $s"
+  done <<< "$spell"
+  [ "$hand" -eq 0 ] || err=1
+  while IFS= read -r n; do
+    [ -z "$n" ] || echo "    $WARN named in ADR-030 §6 but spells no handshake any more (drop it in the next amendment): $n"
+  done < <(mcp_stale_names "$spell" "$read")
+  if [ "$err" -ne 0 ]; then
+    return 1
+  fi
+  echo "    $PASS mcp: $count consumer(s) on $latest, no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
+}
+
 # --- tap currency --------------------------------------------------------------
 # A release is not delivered until the tap points at it: `brew upgrade` reads the
 # formula, so a formula left on the previous version means the release exists and
@@ -1673,6 +1856,12 @@ if [ "$tmerr" -eq 0 ]; then
 else
   errors=$((errors + 1))
 fi
+echo ""
+
+# MCP protocol (organization ADR-030 §6): every server, client and relay
+# requires nlink-jp/mcp at its newest tag, none is built on another protocol
+# layer, and outside the module only the names of §6 spell the handshake.
+check_mcp_protocol "$DEST" "$repos" || errors=$((errors + 1))
 echo ""
 
 # Machine-level agent guards. Repo conventions cannot enforce these — they
