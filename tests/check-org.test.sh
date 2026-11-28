@@ -885,12 +885,16 @@ mcp_req_case() {
   printf '%s\n' "$3" > "$TMP/mcp-go.mod"
   is "$1" "$(mcp_require_findings "$TMP/mcp-go.mod" v0.3.0 | paste -sd'|' -)" "$2"
 }
-mcp_req_case 'the newest tag is nothing to report' '' \
+mcp_req_case 'the floor is nothing to report' '' \
   $'module x\n\nrequire github.com/nlink-jp/mcp v0.3.0\n'
-mcp_req_case 'an older tag is stale' 'stale v0.2.0' \
+mcp_req_case 'a release above the floor is nothing to report' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp v0.4.0\n'
+mcp_req_case 'a release below the floor is stale' 'stale v0.2.0' \
   $'module x\n\nrequire (\n\tgithub.com/nlink-jp/mcp v0.2.0\n)\n'
-mcp_req_case 'a pseudo-version is not the newest tag' 'stale v0.3.1-0.20261128000000-abcdef123456' \
+mcp_req_case 'a pseudo-version past the floor is above it' '' \
   $'module x\n\nrequire github.com/nlink-jp/mcp v0.3.1-0.20261128000000-abcdef123456\n'
+mcp_req_case 'a pre-release of the floor is below it' 'stale v0.3.0-rc.1' \
+  $'module x\n\nrequire github.com/nlink-jp/mcp v0.3.0-rc.1\n'
 mcp_req_case 'mcp-bridge is not the module' '' \
   $'module x\n\nrequire github.com/nlink-jp/mcp-bridge v0.4.4\n'
 mcp_req_case 'a commented-out requirement is not one' '' \
