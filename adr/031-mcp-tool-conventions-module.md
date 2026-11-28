@@ -72,23 +72,31 @@ server repeats on top of the protocol, and nothing it does not repeat:
   `isError` result (ADR-030 §2: tool failures stay tool results). Codes stay
   each server's.
 - **Results.** A value as one JSON text block, blocks as given, image blocks.
-- **`_meta`.** Reading the per-call `_meta` keys the runtimes send
-  (`jp.nlink/work_dir`, ADR-021 §9).
-- **Serving.** stdio, SIGINT and SIGTERM, the options the fleet uses, and a
-  shutdown phase after `Serve` returns that cancels background work, waits
+- **`_meta` and the work directory.** Reading the per-call `_meta` keys the
+  runtimes send (`jp.nlink/work_dir`, ADR-021 §9), and resolving a tool's
+  `work_dir` from its argument and `_meta` (ADR-021 §2) through
+  nlink-jp/pathguard's judgement, its refusals carried as the structured
+  error. *(Added 2026-11-28: nine servers held this adapter, 110–121 lines
+  each, differing by 6–47 lines.)*
+- **Serving.** stdio, SIGINT and SIGTERM, the options the fleet uses, an
+  optional guard that keeps stdout for the protocol when a linked C library
+  writes to it (three servers move fd 1 aside today), and a shutdown phase after `Serve` returns that cancels background work, waits
   for it within a bound, and frees resources only when it stopped.
 - **Background jobs.** The `check_job` handle of ADR-030 §4: submit, get,
   wait; each job under a context beneath the server's; the context checked
-  after a job is dequeued; a cancelled job recorded as cancelled. The work
-  itself is a function the server passes.
+  after a job is dequeued; a cancelled job recorded as cancelled; a panic
+  inside a job recorded as its failure, not the end of the process (five of
+  the six managers let it end the process). The work itself is a function the
+  server passes.
 - **Test helpers.** Opening a server with nlink-jp/mcp's client over a pipe,
   the three probe clients of ADR-030 §7, and ADR-021 §10's schema
   architecture test, called in one line.
 
-It depends on the standard library and nlink-jp/mcp only. It does not hold
+It depends on the standard library, nlink-jp/mcp and nlink-jp/pathguard
+only *(amended 2026-11-28: pathguard added, for the work-directory adapter)*. It does not hold
 the tools, their schemas, their error codes or their response budgets (each
-server's budgets mean different things), the work-directory judgement
-(nlink-jp/pathguard, ADR-022), or the protocol (nlink-jp/mcp). It is a new
+server's budgets mean different things), the work-directory judgement itself
+(nlink-jp/pathguard, ADR-022; this module only carries its answer), or the protocol (nlink-jp/mcp). It is a new
 project and goes through RFP and design before code (ADR-029); the RFP takes
 its requirements from the copies measured above and adds nothing they do not
 do.
