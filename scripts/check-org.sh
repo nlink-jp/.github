@@ -677,12 +677,17 @@ toml_third_party() {
 # The MCP protocol lives in github.com/nlink-jp/mcp. Twelve servers echoing the
 # requested version was one of several places where copies of the same protocol
 # code had misread the specification differently. What can rot silently: a
-# consumer left on an old tag, a server built on another protocol layer, and
+# consumer left below the floor, a server built on another protocol layer, and
 # code outside the module spelling the handshake itself again.
 #
 # The names below are ADR-030 §6's, and change only with it: a test program
 # outside _test.go that stands in for a peer is named by file; a line in code
 # that ships is named by its text, so any other spelling in that file fails.
+# The floor every consumer requires at least (ADR-031 §3; it replaced ADR-030
+# §6's "newest tag"). Raised only for a release every consumer must have, in
+# the same commit as ADR-031 §3's table.
+MCP_FLOOR=v0.3.0
+
 MCP_EXEMPT_FILES=(
   cli-series/gem-agent/tools/coverageprobe/serve.go
   cli-series/gem-agent/tools/evidenceprobe/serve.go
@@ -713,13 +718,33 @@ mcp_latest_tag() {
 # <module>" for each other MCP protocol layer it requires. Commented-out lines
 # are not requirements. Nothing when the module requires neither.
 mcp_require_findings() {
-  local gm="$1" latest="$2" ver
+  local gm="$1" floor="$2" ver
   [ -f "$gm" ] || return 0
   ver=$(grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E 'github\.com/nlink-jp/mcp v[^[:space:]]+' | awk '{print $2}' | head -1 || true)
-  if [ -n "$ver" ] && [ "$ver" != "$latest" ]; then
+  if [ -n "$ver" ] && mcp_version_below "$ver" "$floor"; then
     printf 'stale %s\n' "$ver"
   fi
   grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E "$MCP_THIRD_PARTY" | sort -u | sed 's/^/third-party /' || true
+}
+
+# mcp_version_below A B -> status 0 when version A (vX.Y.Z, any suffix after
+# the patch ignored) is below B. An unparsable A counts as below: a require
+# the check cannot read is not on the floor.
+mcp_version_below() {
+  local a="${1#v}" b="${2#v}" i x y
+  local -a av bv
+  IFS=. read -r -a av <<< "${a%%[-+]*}"
+  IFS=. read -r -a bv <<< "${b%%[-+]*}"
+  for i in 0 1 2; do
+    x="${av[$i]:-}" y="${bv[$i]:-0}"
+    [[ "$x" =~ ^[0-9]+$ ]] || return 0
+    if [ "$x" -lt "$y" ]; then return 0; fi
+    if [ "$x" -gt "$y" ]; then return 1; fi
+  done
+  case "$a" in
+    *-*) return 0 ;;  # equal numbers with a pre-release suffix: below the release
+  esac
+  return 1
 }
 
 # mcp_handshake_spellings REPO -> "path:line:text" (path relative to REPO) for
@@ -820,13 +845,13 @@ check_mcp_protocol() {
       while read -r kind what; do
         case "$kind" in
           stale)
-            echo "    $FAIL $cname requires nlink-jp/mcp $what, latest is $latest"
+            echo "    $FAIL $cname requires nlink-jp/mcp $what, below the floor $MCP_FLOOR (ADR-031 §3)"
             err=1 ;;
           third-party)
             echo "    $FAIL $cname requires $what (the MCP protocol comes from github.com/nlink-jp/mcp)"
             err=1 ;;
         esac
-      done < <(mcp_require_findings "$gm" "$latest")
+      done < <(mcp_require_findings "$gm" "$MCP_FLOOR")
     done
   done
   while IFS= read -r r; do
@@ -853,7 +878,7 @@ check_mcp_protocol() {
   if [ "$err" -ne 0 ]; then
     return 1
   fi
-  echo "    $PASS mcp: $count consumer(s) on $latest, no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
+  echo "    $PASS mcp: $count consumer(s) at or above the floor $MCP_FLOOR (newest $latest), no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
 }
 
 # --- tap currency --------------------------------------------------------------
