@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** — §1 and §2 (relays) amended 2026-11-27: relays pass their client's era through instead of converting it |
+| Status | **Accepted** — §1 and §2 (relays) amended 2026-11-27: relays pass their client's era through instead of converting it; §2 (note) and §6 (floor, no named lines of shipping code) amended 2026-11-28 by [ADR-031](031-mcp-tool-conventions-module.md) |
 | Date | 2026-11-27 |
 | Binds | organization |
 | Decision makers | nlink-jp maintainers |
@@ -153,7 +153,10 @@ nothing else:
   require.
 
 A server keeps its tools, their schemas and their handlers; the work-dir
-judgement stays in `nlink-jp/pathguard` (ADR-022). The module is a new
+judgement stays in `nlink-jp/pathguard` (ADR-022). *(Note, [ADR-031](031-mcp-tool-conventions-module.md),
+2026-11-28: what every server repeats on top of the protocol — argument
+decoding, structured tool errors, results, `_meta`, serving, background jobs and
+their test helpers — sits in ADR-031's conventions module, not here.)* The module is a new
 project and goes through RFP and design before code (ADR-029).
 
 ### 3. Versions
@@ -260,6 +263,13 @@ names it lists:
 - A name is added or removed only by amending this section. A named file or
   line that no longer spells either method is reported (`[!!]`), not failed,
   so that the next amendment can drop it.
+
+*(Amended 2026-11-28 by [ADR-031](031-mcp-tool-conventions-module.md) §3–§4.)*
+The require is a **floor**, not the newest tag: every consumer requires at least
+the floor ADR-031 §3 records, raised only when a release fixes something every
+consumer must have. No line of shipping code is named: the relays' named lines
+above stay until both relays release on the nlink-jp/mcp version whose
+`Classify` reports a refused era probe, and are dropped by the next amendment.
 
 ### 7. Verification
 

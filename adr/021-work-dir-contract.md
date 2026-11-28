@@ -259,6 +259,11 @@ path the caller cannot open is the one prohibited outcome.
 
 ### 10. Enforcement is a test, not a convention
 
+> **Amended by [ADR-031](031-mcp-tool-conventions-module.md) §1, §6 (2026-11-28):** transplanting
+> ends for the rest of this contract as well — argument decoding (§4's unknown properties),
+> the structured error, the `_meta` accessor (§9) and the body of the schema arch test move
+> into one conventions module; each repository keeps the arch test as a one-line call.
+>
 > **Amended by [ADR-022](022-pathguard.md) §1, §6:** there is now one shared
 > module, nlink-jp/pathguard; transplanting is retired, and `check-org.sh`
 > checks that every consumer is on its latest tag, holds no copy of the list,
