@@ -211,6 +211,56 @@ exits midway or sends over-long lines — which the module's probe servers do
 not model; tests of a well-behaved peer use the module's probe server
 (gem-agent ADR-0126 §7, lagent ADR-0056 §8).)*
 
+*(Amended 2026-11-28, when the check was added; issue nlink-jp/.github#2.
+This paragraph replaces the names above.)* What the check reads, and the
+names it lists:
+
+- **The require.** Every `go.mod` of a series repository that requires
+  `github.com/nlink-jp/mcp` requires the newest tag of `lib-series/mcp`. A
+  `go.mod` that requires `github.com/mark3labs/mcp-go` or
+  `github.com/modelcontextprotocol/go-sdk` fails: a server built on another
+  protocol layer spells neither method itself and would otherwise pass both
+  halves of the check.
+- **What is read.** In every series repository except `lib-series/mcp`, the
+  tracked Go files other than `_test.go`, the shell scripts, the Python files
+  and the Makefiles, outside `vendor/` and `third_party/`. A file fails when it
+  spells `initialize` or `server/discover` as a quoted string.
+- **What is not read: `_test.go` and documents.** Measured on 2026-11-28, 89
+  `_test.go` files in 43 directories spell one of the names, and most of them
+  write no handshake: the servers' tests send their request lines through a
+  helper that opens the server with the module's client and answers an
+  `initialize` line from what the client learnt on opening (server-migration
+  policy §6); the relays' and clients' tests use the names as data or as a
+  stand-in upstream. A test that does write the handshake by hand runs against
+  the module, so a misreading fails that test. The code that ships is where a
+  misreading stays silent — the version echo that triggered this ADR was in
+  server code, not in a test.
+- **Named files** — test programs outside `_test.go` that stand in for a peer:
+  - `cli-series/gem-agent/tools/coverageprobe/serve.go` and
+    `cli-series/gem-agent/tools/evidenceprobe/serve.go` (probe servers);
+  - `cli-series/lagent/bench/mcpfixture/main.go` and
+    `cli-series/lagent/bench/mcpfixture/tickets.go` (the bench fixture);
+  - `scripts/e2e.sh` of `cybersecurity-series/doh-lookup`, `malware-lookup`,
+    `otx-lookup`, `rdns-lookup` and `util-series/brave-search`, `web-fetch`
+    (e2e clients driving the binary over stdio, some with broken lines).
+- **Named lines** — in code that ships, the line is named, not the file, so
+  any other spelling in the same file fails:
+  `if out.method == "server/discover" {` in
+  `util-series/mcp-bridge/internal/transport/streamhttp.go` and in
+  `chatops-series/slack-mcp-extender/internal/transport/sse.go`. It only
+  chooses the log line when a legacy upstream refuses the era probe; the
+  message the relay delivers is the module's (`httpwire.Classify`) either way.
+- **No longer named.** The e2e harness clients of pcap-analyzer-mcp and
+  voice-studio-mcp open the server with the module's client now. The
+  `internal/mcp` tests of gem-agent and lagent, and the e2e and server tests
+  issue #2 proposed (`e2e/live_test.go`, `e2e/binary_live_test.go`,
+  data-toolbox-mcp's `e2e/`, pcap-analyzer-mcp's
+  `internal/mcpserver/server_test.go`), are `_test.go` files;
+  `util-series/splunk-mcp/BUILD.md` is a document.
+- A name is added or removed only by amending this section. A named file or
+  line that no longer spells either method is reported (`[!!]`), not failed,
+  so that the next amendment can drop it.
+
 ### 7. Verification
 
 Each migrated server is run against three probe clients — legacy only,
