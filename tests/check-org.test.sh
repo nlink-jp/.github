@@ -927,12 +927,12 @@ mcptool_workdir_case() {
   mkdir -p "$d/internal/tools"
   printf '%s\n' "$3" > "$d/go.mod"
   printf '%s\n' "$4" > "$d/internal/tools/wd.go"
-  is "$1" "$(mcptool_workdir_findings "$d/go.mod" v0.1.4 | paste -sd'|' -)" "$2"
+  is "$1" "$(mcptool_workdir_findings "$d/go.mod" v0.1.5 | paste -sd'|' -)" "$2"
 }
 mcptool_workdir_case 'a workdir user at the floor is nothing to report' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.5\n' $'package tools\nimport "github.com/nlink-jp/mcptool/workdir"'
+mcptool_workdir_case 'a workdir user below the floor is stale' 'stale v0.1.4' \
   $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.4\n' $'package tools\nimport "github.com/nlink-jp/mcptool/workdir"'
-mcptool_workdir_case 'a workdir user below the floor is stale' 'stale v0.1.3' \
-  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport "github.com/nlink-jp/mcptool/workdir"'
 mcptool_workdir_case 'an aliased import counts' 'stale v0.1.3' \
   $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport mwd "github.com/nlink-jp/mcptool/workdir"'
 mcptool_workdir_case 'mcptool without workdir is not held to it' '' \

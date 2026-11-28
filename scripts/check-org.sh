@@ -690,9 +690,9 @@ MCP_FLOOR=v0.3.0
 # The conventions module's floor (ADR-031 §3), under the same rule.
 MCPTOOL_FLOOR=v0.1.1
 # A server taking work_dir — any package importing mcptool/workdir — needs at
-# least this: earlier, a required work_dir named only in _meta was refused
-# (ADR-031 §3; ADR-021 §2).
-MCPTOOL_WORKDIR_FLOOR=v0.1.4
+# least this: earlier, a required work_dir left out was refused as
+# missing_argument, before _meta (ADR-021 §2) and work_dir_required (§4).
+MCPTOOL_WORKDIR_FLOOR=v0.1.5
 
 MCP_EXEMPT_FILES=(
   cli-series/gem-agent/tools/coverageprobe/serve.go
