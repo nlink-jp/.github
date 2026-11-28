@@ -689,6 +689,10 @@ toml_third_party() {
 MCP_FLOOR=v0.3.0
 # The conventions module's floor (ADR-031 §3), under the same rule.
 MCPTOOL_FLOOR=v0.1.1
+# A server taking work_dir — any package importing mcptool/workdir — needs at
+# least this: earlier, a required work_dir named only in _meta was refused
+# (ADR-031 §3; ADR-021 §2).
+MCPTOOL_WORKDIR_FLOOR=v0.1.4
 
 MCP_EXEMPT_FILES=(
   cli-series/gem-agent/tools/coverageprobe/serve.go
@@ -735,6 +739,20 @@ mcp_require_findings() {
 mcptool_require_findings() {
   local gm="$1" floor="$2" ver
   [ -f "$gm" ] || return 0
+  ver=$(grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E 'github\.com/nlink-jp/mcptool v[^[:space:]]+' | awk '{print $2}' | head -1 || true)
+  if [ -n "$ver" ] && mcp_version_below "$ver" "$floor"; then
+    printf 'stale %s\n' "$ver"
+  fi
+}
+
+# mcptool_workdir_findings GOMOD FLOOR -> "stale <version>" when a Go file of
+# the module imports github.com/nlink-jp/mcptool/workdir and the module
+# requires nlink-jp/mcptool below FLOOR. Nothing otherwise.
+mcptool_workdir_findings() {
+  local gm="$1" floor="$2" dir ver
+  [ -f "$gm" ] || return 0
+  dir=$(dirname "$gm")
+  grep -rqE --include='*.go' --exclude-dir=vendor --exclude-dir=.git '"github\.com/nlink-jp/mcptool/workdir"' "$dir" 2>/dev/null || return 0
   ver=$(grep -v -E '^[[:space:]]*//' "$gm" | grep -o -E 'github\.com/nlink-jp/mcptool v[^[:space:]]+' | awk '{print $2}' | head -1 || true)
   if [ -n "$ver" ] && mcp_version_below "$ver" "$floor"; then
     printf 'stale %s\n' "$ver"
@@ -872,6 +890,11 @@ check_mcp_protocol() {
         echo "    $FAIL $cname requires nlink-jp/mcptool $what, below the floor $MCPTOOL_FLOOR (ADR-031 §3)"
         err=1
       done < <(mcptool_require_findings "$gm" "$MCPTOOL_FLOOR")
+      while read -r kind what; do
+        [ "$kind" = stale ] || continue
+        echo "    $FAIL $cname takes work_dir (imports mcptool/workdir) and requires nlink-jp/mcptool $what, below $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3)"
+        err=1
+      done < <(mcptool_workdir_findings "$gm" "$MCPTOOL_WORKDIR_FLOOR")
     done
   done
   while IFS= read -r r; do
@@ -899,7 +922,7 @@ check_mcp_protocol() {
     return 1
   fi
   echo "    $PASS mcp: $count consumer(s) at or above the floor $MCP_FLOOR (newest $latest), no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
-  echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR (ADR-031 §3)"
+  echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR, those taking work_dir at or above $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3)"
 }
 
 # --- tap currency --------------------------------------------------------------

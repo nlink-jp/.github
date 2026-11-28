@@ -920,6 +920,26 @@ mcptool_req_case 'a commented-out mcptool requirement is not one' '' \
 mcp_req_case 'mcptool is not the protocol module' '' \
   $'module x\n\nrequire github.com/nlink-jp/mcptool v0.0.1\n'
 
+# A consumer of mcptool/workdir is held to the work_dir floor (ADR-031 §3).
+# mcptool_workdir_case LABEL WANT GO.MOD-BODY GO-FILE-BODY
+mcptool_workdir_case() {
+  local d="$TMP/mcptool-wd-$RANDOM"
+  mkdir -p "$d/internal/tools"
+  printf '%s\n' "$3" > "$d/go.mod"
+  printf '%s\n' "$4" > "$d/internal/tools/wd.go"
+  is "$1" "$(mcptool_workdir_findings "$d/go.mod" v0.1.4 | paste -sd'|' -)" "$2"
+}
+mcptool_workdir_case 'a workdir user at the floor is nothing to report' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.4\n' $'package tools\nimport "github.com/nlink-jp/mcptool/workdir"'
+mcptool_workdir_case 'a workdir user below the floor is stale' 'stale v0.1.3' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport "github.com/nlink-jp/mcptool/workdir"'
+mcptool_workdir_case 'an aliased import counts' 'stale v0.1.3' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport mwd "github.com/nlink-jp/mcptool/workdir"'
+mcptool_workdir_case 'mcptool without workdir is not held to it' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport "github.com/nlink-jp/mcptool"'
+mcptool_workdir_case 'pathguard workdir is not mcptool workdir' '' \
+  $'module x\n\nrequire github.com/nlink-jp/mcptool v0.1.3\n' $'package tools\nimport "github.com/nlink-jp/pathguard/workdir"'
+
 # A repository with every kind of file §6 reads and does not read.
 _mr="$TMP/mcp-repo"; mkdir -p "$_mr/internal/mcp" "$_mr/scripts" "$_mr/vendor/x" "$_mr/sub/third_party/y" "$_mr/docs"
 printf '%s\n' 'package mcp' 'func h(m string) { switch m {' '	case "initialize":' '	}}' > "$_mr/internal/mcp/server.go"

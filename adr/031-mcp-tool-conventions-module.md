@@ -121,6 +121,7 @@ have raises no floor; a consumer takes it with its next change.
 |---|---|---|
 | `github.com/nlink-jp/mcp` | v0.3.0 | Every consumer is on it (2026-11-28); v0.3.0 answers calls received before end of input, which the servers' piped use relies on |
 | `github.com/nlink-jp/mcptool` | v0.1.1 | Set when the first server migrated (asn-lookup v0.5.0, 2026-11-28); v0.1.1 refuses an argument type with a pointer-only cycle behind a slice or map (`[]P`, `type P *P`), which v0.1.0 registered and whose call then looped for ever |
+| `github.com/nlink-jp/mcptool`, for a consumer importing `mcptool/workdir` | v0.1.4 | v0.1.4 lets a required `work_dir` be named in `_meta` alone (ADR-021 §2, the gem-agent/lagent channel); up to v0.1.3 every tool requiring `work_dir` refused that call as `missing_argument` (2026-11-28, found by data-toolbox-mcp's migration) |
 
 `check-org.sh` holds the same floors, changed in the same commit as this
 table.
