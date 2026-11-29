@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** — implemented and released across the fleet on 2026-09-13 (voice-scribe was the reference, project ADR-0010); §4, §7 and §10 **amended by [ADR-022](022-pathguard.md)** (2026-09-22: one module, nlink-jp/pathguard, holds the judgement) |
+| Status | **Accepted** — implemented and released across the fleet on 2026-09-13 (voice-scribe was the reference, project ADR-0010); §4, §7 and §10 **amended by [ADR-022](022-pathguard.md)** (2026-09-22: one module, nlink-jp/pathguard, holds the judgement); §10 **amended by [ADR-031](031-mcp-tool-conventions-module.md)** (2026-11-28: the rest of the contract — argument decoding, the error, `_meta` and the schema arch test — moves into nlink-jp/mcptool; every server moved by 2026-11-29) |
 | Date | 2026-09-13 |
 | Binds | organization |
 | Decision makers | nlink-jp maintainers |

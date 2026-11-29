@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** — pathguard v0.1.0 and v0.2.0 released 2026-09-22; the nine servers of ADR-021 migrated one release each (appendix) |
+| Status | **Accepted** — pathguard v0.1.0 and v0.2.0 released 2026-09-22; the nine servers of ADR-021 migrated one release each (appendix). §1's per-server adapter **moved into nlink-jp/mcptool's `mcptool/workdir`** by [ADR-031](031-mcp-tool-conventions-module.md) §1 (2026-11-28; every server moved by 2026-11-29) |
 | Date | 2026-09-22 |
 | Binds | organization |
 | Amends | [ADR-021](021-work-dir-contract.md) §4 (validation), §7 (inputs) and §10 (enforcement) |
@@ -62,6 +62,13 @@ A server keeps a thin adapter — reading `_meta` from its protocol layer,
 naming its own places (`ServerDir`, or `Place` with its own reason), mapping
 `workdir.Error` onto its error type — and **never a copy of the list or of the
 comparison**.
+
+> **Amended by [ADR-031](031-mcp-tool-conventions-module.md) §1 (2026-11-28):** the adapter is
+> no longer the server's. nlink-jp/mcptool's `mcptool/workdir` reads `_meta`, carries
+> `workdir.Error` onto the module's error (`work_dir_*` codes with `details.reason`) and
+> takes the server's places as `pgwd.Options{Protected, RequiredHint}`; a server only names
+> its places and its `RequiredHint` sentence. The nine `internal/workdir` copies went with
+> the move.
 
 ### 2. How a place is compared
 
