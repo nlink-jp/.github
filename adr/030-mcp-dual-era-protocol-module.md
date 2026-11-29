@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** — §1 and §2 (relays) amended 2026-11-27: relays pass their client's era through instead of converting it; §2 (note) and §6 (floor, no named lines of shipping code) amended 2026-11-28 by [ADR-031](031-mcp-tool-conventions-module.md) |
+| Status | **Accepted** — §1 and §2 (relays) amended 2026-11-27: relays pass their client's era through instead of converting it; §2 (note) and §6 (floor, no named lines of shipping code) amended 2026-11-28 by [ADR-031](031-mcp-tool-conventions-module.md); §6's named lines removed 2026-11-29, when both relays had released on `IsEraProbe` |
 | Date | 2026-11-27 |
 | Binds | organization |
 | Decision makers | nlink-jp maintainers |
@@ -246,13 +246,11 @@ names it lists:
   - `scripts/e2e.sh` of `cybersecurity-series/doh-lookup`, `malware-lookup`,
     `otx-lookup`, `rdns-lookup` and `util-series/brave-search`, `web-fetch`
     (e2e clients driving the binary over stdio, some with broken lines).
-- **Named lines** — in code that ships, the line is named, not the file, so
-  any other spelling in the same file fails:
-  `if out.method == "server/discover" {` in
-  `util-series/mcp-bridge/internal/transport/streamhttp.go` and in
-  `chatops-series/slack-mcp-extender/internal/transport/sse.go`. It only
-  chooses the log line when a legacy upstream refuses the era probe; the
-  message the relay delivers is the module's (`httpwire.Classify`) either way.
+- **No named lines** (amended 2026-11-29, ADR-031 §4). Code that ships is
+  never named. The one line that was — the relays' `if out.method ==
+  "server/discover" {`, which chose the log line when a legacy upstream
+  refused the era probe — went when mcp-bridge v0.4.5 and slack-mcp-extender
+  v0.6.3 asked nlink-jp/mcp's `Tracker.IsEraProbe` instead.
 - **No longer named.** The e2e harness clients of pcap-analyzer-mcp and
   voice-studio-mcp open the server with the module's client now. The
   `internal/mcp` tests of gem-agent and lagent, and the e2e and server tests

@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** (2026-11-28) |
+| Status | **Accepted** (2026-11-28) — §4 and §6 carried out 2026-11-29: the relays released on `IsEraProbe` and ADR-030 §6 names no line; the last server moved and `check-org.sh` holds both floors and the no-copies check |
 | Date | 2026-11-28 |
 | Binds | organization |
 | Amends | [ADR-021](021-work-dir-contract.md) §10 (enforcement by transplanted copies); [ADR-030](030-mcp-dual-era-protocol-module.md) §2 (a note on what the protocol module leaves out) and §6 (newest tag → floor; named lines) |
@@ -133,7 +133,8 @@ in for a peer. It names no line of shipping code. nlink-jp/mcp's `Tracker`
 reports whether the request a legacy upstream refused was the era probe
 (`IsEraProbe`, module v0.4.0), so the relays no longer spell the method; until both relays release on that version, their
 named lines stay, and the check reports them as `[!!]` once they spell it no
-more.
+more. *(Done 2026-11-29: mcp-bridge v0.4.5 and slack-mcp-extender v0.6.3; the
+names left ADR-030 §6 and `check-org.sh` together.)*
 
 ### 5. Migration
 
@@ -152,6 +153,12 @@ When the last server has moved, `check-org.sh` gains:
   nlink-jp/mcp's `ToolServer` (`server.New`). A server can only serve through
   the conventions module, and with arguments decoded before its handlers run
   there is no place left for a copy of the decoder.
+
+*(Done 2026-11-29, after pcap-analyzer-mcp v0.8.0 moved last: the check reads
+every tracked Go file outside `_test.go` and vendor/ that imports
+`nlink-jp/mcp/server` and calls its `New`, under the import's own name, and
+allows it only in nlink-jp/mcptool. The relays import the package for
+`Inspect` and `ShapeResult`, which build no server.)*
 
 ADR-021 §10's schema architecture test stays a test in each repository; its
 body moves into the module and each repository calls it.

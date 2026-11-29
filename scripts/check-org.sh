@@ -706,11 +706,10 @@ MCP_EXEMPT_FILES=(
   util-series/brave-search/scripts/e2e.sh
   util-series/web-fetch/scripts/e2e.sh
 )
-# path<TAB>the line's text without its indentation
-MCP_EXEMPT_LINES=(
-  "util-series/mcp-bridge/internal/transport/streamhttp.go"$'\t''if out.method == "server/discover" {'
-  "chatops-series/slack-mcp-extender/internal/transport/sse.go"$'\t''if out.method == "server/discover" {'
-)
+# path<TAB>the line's text without its indentation. Empty since the relays
+# tell the era probe through nlink-jp/mcp's Tracker.IsEraProbe (ADR-031 §4);
+# loops over it stay guarded for bash 3.2's set -u.
+MCP_EXEMPT_LINES=()
 MCP_THIRD_PARTY='github\.com/(mark3labs/mcp-go|modelcontextprotocol/go-sdk)'
 
 # mcp_latest_tag DIR -> the newest version tag of the module's checkout, by
@@ -791,6 +790,33 @@ mcp_handshake_spellings() {
     ':(exclude)third_party/*' ':(exclude)*/third_party/*' 2>/dev/null || true
 }
 
+# mcp_toolserver_builders REPO -> each tracked Go file other than _test.go
+# (path relative to REPO), outside vendor/, that imports nlink-jp/mcp/server
+# and calls its New: a server built on the protocol module directly rather
+# than through the conventions module, where a copy of the decoder, the
+# error type or the job manager would have a place again (ADR-031 §6). The
+# package's name is the import's alias, or server; a dot import is read as
+# a bare New.
+mcp_toolserver_builders() {
+  local f line name pat
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    line=$(grep -m1 -E '"github\.com/nlink-jp/mcp/server"' "$1/$f" || true)
+    name=$(printf '%s' "$line" | sed -E 's/^[[:space:]]*(import[[:space:]]+)?//; s/[[:space:]]*"github\.com\/nlink-jp\/mcp\/server".*$//')
+    case "$name" in
+      _) continue ;;
+      "") name=server ;;
+    esac
+    if [ "$name" = . ]; then
+      pat='(^|[^A-Za-z0-9_.])New\('
+    else
+      pat="(^|[^A-Za-z0-9_.])$name\\.New\\("
+    fi
+    if grep -qE "$pat" "$1/$f"; then printf '%s\n' "$f"; fi
+  done < <(git -C "$1" -c core.quotePath=false grep -l -I -F '"github.com/nlink-jp/mcp/server"' -- \
+    '*.go' ':(exclude)*_test.go' ':(exclude)vendor/*' ':(exclude)*/vendor/*' 2>/dev/null || true)
+}
+
 # mcp_trim TEXT -> TEXT without leading and trailing white space.
 mcp_trim() {
   local s="$1"
@@ -808,7 +834,7 @@ mcp_exempt() {
   for e in "${MCP_EXEMPT_FILES[@]}"; do
     [ "$path" = "$e" ] && return 0
   done
-  for e in "${MCP_EXEMPT_LINES[@]}"; do
+  for e in ${MCP_EXEMPT_LINES[@]+"${MCP_EXEMPT_LINES[@]}"}; do
     [ "$path" = "${e%%$'\t'*}" ] && [ "$text" = "${e#*$'\t'}" ] && return 0
   done
   return 1
@@ -836,7 +862,7 @@ mcp_stale_names() {
       *) printf '%s\n' "$e" ;;
     esac
   done
-  for e in "${MCP_EXEMPT_LINES[@]}"; do
+  for e in ${MCP_EXEMPT_LINES[@]+"${MCP_EXEMPT_LINES[@]}"}; do
     path="${e%%$'\t'*}" text="${e#*$'\t'}" used=0
     mcp_name_read "$path" "$read" || continue
     while IFS= read -r line; do
@@ -853,7 +879,7 @@ mcp_stale_names() {
 # Status 1 when it fails; a check it cannot run adds to $skipped instead.
 check_mcp_protocol() {
   local dest="$1" repos="$2" mcpdir latest series gm cdir cname kind what
-  local err=0 count=0 tcount=0 spell="" read="" hand=0 r rel s n
+  local err=0 count=0 tcount=0 spell="" read="" hand=0 built=0 r rel s n
   echo "==> MCP protocol module (nlink-jp/mcp, ADR-030 §6)"
   mcpdir="$dest/lib-series/mcp"
   if [ ! -e "$mcpdir/.git" ]; then  # a submodule's .git is a file
@@ -904,7 +930,18 @@ check_mcp_protocol() {
     while IFS= read -r s; do
       [ -n "$s" ] && spell="$spell$rel/$s"$'\n'
     done < <(mcp_handshake_spellings "$r")
+    # The conventions module is the one place that builds a ToolServer.
+    [ "$r" = "$dest/lib-series/mcptool" ] && continue
+    while IFS= read -r s; do
+      [ -n "$s" ] || continue
+      if [ "$built" -eq 0 ]; then
+        echo "    $FAIL a server is built on nlink-jp/mcp's ToolServer outside nlink-jp/mcptool (ADR-031 §6: servers serve through the conventions module):"
+        built=1
+      fi
+      echo "      $rel/$s"
+    done < <(mcp_toolserver_builders "$r")
   done <<< "$repos"
+  [ "$built" -eq 0 ] || err=1
   while IFS= read -r s; do
     [ -n "$s" ] || continue
     mcp_exempt "$s" && continue
@@ -922,7 +959,7 @@ check_mcp_protocol() {
     return 1
   fi
   echo "    $PASS mcp: $count consumer(s) at or above the floor $MCP_FLOOR (newest $latest), no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
-  echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR, those taking work_dir at or above $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3)"
+  echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR, those taking work_dir at or above $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3); no server built on the ToolServer outside it (ADR-031 §6)"
 }
 
 # --- tap currency --------------------------------------------------------------
