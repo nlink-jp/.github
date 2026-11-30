@@ -2,7 +2,7 @@
 
 | Field | Value |
 |-------|-------|
-| Status | **Accepted** — implemented and released across the fleet on 2026-09-13 (voice-scribe was the reference, project ADR-0010); §4, §7 and §10 **amended by [ADR-022](022-pathguard.md)** (2026-09-22: one module, nlink-jp/pathguard, holds the judgement); §10 **amended by [ADR-031](031-mcp-tool-conventions-module.md)** (2026-11-28: the rest of the contract — argument decoding, the error, `_meta` and the schema arch test — moves into nlink-jp/mcptool; every server moved by 2026-11-29) |
+| Status | **Accepted** — implemented and released across the fleet on 2026-09-13 (voice-scribe was the reference, project ADR-0010); §4, §7 and §10 **amended by [ADR-022](022-pathguard.md)** (2026-09-22: one module, nlink-jp/pathguard, holds the judgement); §10 **amended by [ADR-031](031-mcp-tool-conventions-module.md)** (2026-11-28: the rest of the contract — argument decoding, the error, `_meta` and the schema arch test — moves into nlink-jp/mcptool; every server moved by 2026-11-29); §4 **amended** 2026-11-30 (nlink-jp/.github#1: the writable check holds on Unix only) |
 | Date | 2026-09-13 |
 | Binds | organization |
 | Decision makers | nlink-jp maintainers |
@@ -151,6 +151,22 @@ was withdrawn on 2026-09-14 for the same reason splunk's and pcap's spills were
 > file identity and folded name), `work_dir_denied` carries `details.reason`,
 > and an unknown home refuses every call.
 
+> **Amended (2026-11-30, nlink-jp/.github#1):** the writable check holds on
+> Unix only. pathguard asks the kernel with `access(2)` for write and search
+> permission and writes nothing: the probe file it used before, created and
+> removed by name after the directory had been judged by name, could be raced
+> into a refused place by swapping a path component for a link
+> (nlink-jp/pathguard#1). `access(2)` asks about permission, not the
+> operation, so a sandbox rule that denies only creating files
+> (`file-write-create`) passes it and the server's first write is refused
+> instead; the runtimes' lanes deny `file-write*`, which it does see. Off Unix
+> (Windows, js/wasm, wasip1, plan9) writability is not checked: a `work_dir`
+> the server cannot write surfaces as the failure of its first write, never
+> as `work_dir_not_writable`. Asking Windows through its ACL API
+> (AccessCheck), which package syscall does not wrap and nobody has measured,
+> is not adopted. A server that documents the code says it is returned on
+> macOS and Linux only.
+
 Every server applies exactly these, in order, and returns a structured
 `{code, message, details}` error:
 
@@ -159,7 +175,7 @@ Every server applies exactly these, in order, and returns a structured
 | present after step 2 | `work_dir_required` |
 | absolute, no `~`, no `..` segment | `work_dir_invalid` |
 | exists and is a directory — **it is not created**; a typo must fail loudly, and the caller's own directory always exists | `work_dir_not_found` |
-| writable | `work_dir_not_writable` |
+| writable — on Unix only, asked with `access(2)` (amendment above) | `work_dir_not_writable` |
 | not a system location (`/`, `/etc`, `/usr`, `/bin`, `/sbin`, `/System`, `/Library`, `$HOME` itself) and not the server's own config or state directory | `work_dir_denied` |
 
 Symlinks are resolved once, and the resolved path is what is validated, used and
