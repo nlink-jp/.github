@@ -627,6 +627,12 @@ htmlcov/
 - [ ] the CLI answers **`--version`** as well as any `version` subcommand, with
       identical output and a test pinning both (a Homebrew formula's `brew test`
       runs `--version` — see §Homebrew Tap Distribution)
+- [ ] every tracked `.go` file is what `gofmt` writes. `check-org.sh` (check 21)
+      fails a repository holding one it would rewrite (`testdata/`, `vendor/`,
+      `third_party/` and `node_modules/` aside); fix with `go fmt ./...` from each
+      module, never `gofmt -w .` (§Recursive rewrites). golangci-lint v2 checks
+      formatting only when `.golangci.yml` lists gofmt under `formatters: enable:`;
+      a repository that wants `make check` to catch it too enables it there
 
 **Repository structure (Python):**
 

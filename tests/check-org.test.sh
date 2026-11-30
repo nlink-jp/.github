@@ -1172,6 +1172,55 @@ is 'a Makefile without a go.mod beside it is not a Go build' "$(go_makefiles "$_
 is 'a third_party tree is not the repository own build' "$(go_makefiles "$_g/vendored")" "$_g/vendored/Makefile"
 is 'a module without a Makefile has nothing to gate' "$(go_makefiles "$_g/lib")" ''
 
+# ---- gofmt_drift / is_go_repo: a Go repository's tracked source is gofmt-clean --
+_f="$TMP/gofmt"; mkdir -p "$_f"
+# gorepo NAME — a fresh git repository with one formatted, tracked package.
+gorepo() {
+  _r="$_f/$1"; mkdir -p "$_r"
+  git -C "$_r" init -q
+  printf 'module x\n\ngo 1.22\n' > "$_r/go.mod"
+  printf 'package x\n\nfunc A() int { return 1 }\n' > "$_r/a.go"
+  git -C "$_r" add -A
+}
+track() { git -C "$1" add -A; }
+BAD=$'package x\n\nimport (\n\t"strings"\n\t"bytes"\n)\n\nvar _, _ = strings.Count, bytes.Count\n'
+
+gorepo clean
+is 'a formatted repository has no drift' "$(gofmt_drift "$_f/clean")" ''
+
+gorepo drift; mkdir -p "$_f/drift/internal/p"
+printf '%s' "$BAD" > "$_f/drift/internal/p/b.go"; track "$_f/drift"
+is 'a tracked file gofmt would rewrite is listed by its path' "$(gofmt_drift "$_f/drift")" 'internal/p/b.go'
+
+gorepo untracked; printf '%s' "$BAD" > "$_f/untracked/scratch.go"
+is 'an untracked file is not the repository' "$(gofmt_drift "$_f/untracked")" ''
+
+gorepo others
+for sub in testdata internal/p/testdata vendor/m third_party/m node_modules/m; do
+  mkdir -p "$_f/others/$sub"; printf '%s' "$BAD" > "$_f/others/$sub/z.go"
+done
+track "$_f/others"
+is 'testdata, vendor, third_party and node_modules are left out' "$(gofmt_drift "$_f/others")" ''
+
+gorepo broken
+printf 'package x\n\nfunc {\n' > "$_f/broken/c.go"
+printf '%s' "$BAD" > "$_f/broken/d.go"; track "$_f/broken"
+is 'a file gofmt cannot parse is named, and the drift beside it still is' \
+  "$(gofmt_drift "$_f/broken")" $'c.go (does not parse)\nd.go'
+
+gorepo gone; printf '%s' "$BAD" > "$_f/gone/e.go"; track "$_f/gone"; rm "$_f/gone/e.go"
+is 'a tracked file deleted in the working tree is not read' "$(gofmt_drift "$_f/gone")" ''
+
+gorepo spaced; printf '%s' "$BAD" > "$_f/spaced/with space.go"; track "$_f/spaced"
+is 'a path with a space is read whole' "$(gofmt_drift "$_f/spaced")" 'with space.go'
+
+_w="$_f/wails"; mkdir -p "$_w/app" "$_f/swiftonly" "$_f/vend/vendor"
+touch "$_w/app/go.mod" "$_f/vend/vendor/go.mod"
+is 'a go.mod at the root is a Go repository' "$(is_go_repo "$_f/clean" && echo y)" 'y'
+is 'a go.mod one directory down (Wails) is a Go repository' "$(is_go_repo "$_w" && echo y)" 'y'
+is 'no go.mod is not a Go repository' "$(is_go_repo "$_f/swiftonly" || echo n)" 'n'
+is 'a go.mod only under vendor/ is not the repository' "$(is_go_repo "$_f/vend" || echo n)" 'n'
+
 # ---- knowledge heading depth: ## chapters holding ### entries -----------------
 _k="$TMP/knowledge"; mkdir -p "$_k"
 kdoc() { printf '%s\n' "$2" > "$_k/$1"; printf '%s' "$_k/$1"; }

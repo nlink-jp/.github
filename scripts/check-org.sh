@@ -618,6 +618,64 @@ ungated_release_targets() {
   ' "$f"
 }
 
+# --- Go formatting ---------------------------------------------------------------
+# A Go repository's tracked source is what gofmt writes. golangci-lint v2 runs
+# gofmt only when `formatters:` enables it, and most of the organization's Go
+# repositories run no linter at all, so a drifted file passed every local gate:
+# on 2026-11-30 twenty repositories held 56 such files, and nothing had caught
+# one. This check reads the tree itself, so it holds every Go repository —
+# linted or not, tool or library.
+#
+# Limits, stated. It reads tracked files only: what a clone holds, not a
+# scratch file beside it. testdata/, vendor/, third_party/ and node_modules/
+# are left out — testdata holds Go that is malformed on purpose, and the rest
+# is someone else's code. It runs the gofmt on PATH, which may disagree with an
+# older one in an edge case; the remedy is the repository's own `go fmt`.
+
+# is_go_repo DIR — DIR holds a go.mod at its root or one directory down (a
+# Wails project keeps it under app/). A Makefile is not asked for: a library
+# has none and is still Go.
+is_go_repo() {
+  local d="$1" sub
+  [ -f "$d/go.mod" ] && return 0
+  for sub in "$d"/*/; do
+    sub="${sub%/}"
+    case "${sub##*/}" in third_party|vendor|node_modules|testdata) continue ;; esac
+    [ -f "$sub/go.mod" ] && return 0
+  done
+  return 1
+}
+
+# gofmt_drift DIR — the tracked .go files of the repository at DIR that gofmt
+# would rewrite, one per line, relative to DIR; a file gofmt cannot parse is
+# listed as "<path> (does not parse)". Nothing when every file is formatted. One
+# gofmt runs for the whole repository; only when it fails to read a file is
+# each file run on its own, to say which.
+gofmt_drift() {
+  local d="$1" f out rc=0
+  local -a files=()
+  while IFS= read -r -d '' f; do
+    case "/$f" in */testdata/*|*/vendor/*|*/third_party/*|*/node_modules/*) continue ;; esac
+    [ -f "$d/$f" ] && files+=("$f")
+  done < <(git -C "$d" ls-files -z -- '*.go' 2>/dev/null)
+  [ "${#files[@]}" -gt 0 ] || return 0
+  out=$(cd "$d" && gofmt -l -- "${files[@]}" 2>/dev/null) || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    [ -z "$out" ] || printf '%s\n' "$out"
+    return 0
+  fi
+  for f in "${files[@]}"; do
+    rc=0
+    out=$(cd "$d" && gofmt -l -- "$f" 2>/dev/null) || rc=$?
+    if [ "$rc" -ne 0 ]; then
+      echo "$f (does not parse)"
+    elif [ -n "$out" ]; then
+      echo "$f"
+    fi
+  done
+  return 0
+}
+
 # --- running images (this machine) is NOT here; see scripts/stale-running-images.sh
 # --- bundled CLI (GUI apps that ship a sibling CLI inside them) ----------------
 # Six GUIs copy a sibling CLI into Contents/Resources, and a release build
@@ -1654,6 +1712,22 @@ check_series() {
       echo "             (CONVENTIONS.md §Code Signing → Per-project Makefile integration)"
       errors=$((errors + 1))
     done < <(go_makefiles "$dir/$subpath")
+  done < <(each_submodule)
+
+  # 21. A Go repository's tracked source is gofmt-clean (see gofmt_drift above).
+  echo "    Go formatting:"
+  while IFS= read -r subpath; do
+    subpath="${subpath#        }"
+    name=$(basename "$subpath")
+    is_archived "$name" "$dir" && continue
+    is_go_repo "$dir/$subpath" || continue
+    drift=$(gofmt_drift "$dir/$subpath")
+    [ -n "$drift" ] || continue
+    echo "        $FAIL $name: $(printf '%s\n' "$drift" | wc -l | tr -d ' ') tracked Go file(s) gofmt would rewrite:"
+    printf '%s\n' "$drift" | sed 's/^/             /'
+    echo "             run \`go fmt ./...\` in each module of $subpath (never \`gofmt -w .\`)"
+    echo "             (CONVENTIONS.md §Scaffold checklist → Repository structure (Go))"
+    errors=$((errors + 1))
   done < <(each_submodule)
 
   # 14. Document references resolve (CONVENTIONS.md §Documentation structure)
