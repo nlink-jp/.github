@@ -2466,10 +2466,11 @@ include scripts/release-brew.mk
 #   BREW_MACOS_FLOOR := :tahoe       # only if the app needs newer than :big_sur
 ```
 
-Overrides for the uncommon cases: `BREW_REPO` (repo slug != tool name, e.g. the
-`markdown-viewer` repo ships `mdv`); `BREW_ZIP` (when `VERSION` lacks a leading
-`v`, e.g. Tauri's package.json version); `GEN_BREW := ../scripts/gen-brew.sh`
-(when the Makefile lives in `app/`). A repo whose release is a versioned-
+Overrides for the uncommon cases: `BREW_REPO` (repo slug != tool name; no
+active repository uses it since `markdown-viewer`, which shipped `mdv`, was
+archived); `BREW_ZIP` (when `VERSION` lacks a leading `v`, e.g. Tauri's
+package.json version); `GEN_BREW := ../scripts/gen-brew.sh` (when the Makefile
+lives in `app/`). A repo whose release is a versioned-
 directory bundle (e.g. `slack-router`) does not fit the flat template and is
 hand-maintained instead.
 
@@ -2713,7 +2714,7 @@ have.
 | `knowledge` standalone repo | Missing local clone; `docs/en` / `docs/ja` file sets drifting apart; a document without a catalog row in `README.md` / `README.ja.md` (ADR-015); a heading at the wrong depth in `docs/{ja,en}/*.md` — every file has `##` chapters holding `###` entries, so each `##` must be followed directly (blank lines aside) by a `###` entry, no `###` may precede the first `##`, and a file with no `###` (every entry at `##`) fails. A chapter is told from an entry by what follows it, not by the entry's first words, which are sometimes prose. Also a translation whose sequence of heading levels differs from its original's. Lines inside a fence are not headings. Entries appended at `##` to chaptered files had broken the chapter structure of six files, and eight files had no chapters, when it was added (2026-11-19) |
 | `homebrew-tap` currency | A formula or cask pointing at anything other than its repository's latest release — i.e. a release step 8 (`make brew`) that was skipped, so `brew upgrade` still installs the previous version. Also fails on a formula whose version cannot be read. Needs the GitHub listing; a repo with no visible release is not drift, and is not counted as pointing at its release either |
 | `pathguard` consumers | A module requiring `nlink-jp/pathguard` at anything other than its latest tag (a fix to the path judgement reaches a server only through its dependency); a consumer spelling a credential-floor entry in its own non-test Go code (a copy of the list, which is how the nine drifting copies began); a consumer calling `pathguard.Forms` (a path's place is `pathguard.Where`: the last of `Forms` is a middle hop when a chain of links returns to an earlier spelling); gem-agent's or lagent's `internal/sandbox/lane.go` lists differing from pathguard's `testdata/runtime-lists.json`, compared with `go/ast` by `scripts/runtime-lists.go` (ADR-022). Needs `go` for the last part |
-| TOML decoding | A module whose `go.mod` requires `github.com/BurntSushi/toml` or `github.com/pelletier/go-toml` directly, or marks it `// indirect` while its own Go code imports it (ADR-026: read TOML with `nlink-jp/toml`). A module that receives one only through another third-party dependency (markdown-viewer, through viper) is reported, not failed; vendored trees, a repository-local module cache (`.go/`) and `third_party/` are not the module's own code |
+| TOML decoding | A module whose `go.mod` requires `github.com/BurntSushi/toml` or `github.com/pelletier/go-toml` directly, or marks it `// indirect` while its own Go code imports it (ADR-026: read TOML with `nlink-jp/toml`). A module that receives one only through another third-party dependency is reported, not failed (no active module does since markdown-viewer, through viper, was archived); vendored trees, a repository-local module cache (`.go/`) and `third_party/` are not the module's own code |
 
 **Exit code:** `0` only if every check ran and passed; `1` if any check fails or
 anything was not checked (the summary then says INCOMPLETE).

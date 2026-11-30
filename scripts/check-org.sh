@@ -705,8 +705,9 @@ bundled_cli_pin() {
 # The organization's Go code reads TOML with github.com/nlink-jp/toml. A module
 # that requires BurntSushi/toml or pelletier/go-toml itself is how the 27
 # consumers migrated on 2026-11-04 began. One that receives it only through
-# another third-party dependency (markdown-viewer, through viper) cannot drop
-# it by changing an import, and is reported rather than failed.
+# another third-party dependency cannot drop it by changing an import, and is
+# reported rather than failed (markdown-viewer, through viper, was the one
+# until it was archived on 2026-11-30).
 
 # toml_third_party GOMOD -> one line per third-party TOML module the module
 # requires: "fail <module>" when go.mod requires it directly or the module's
