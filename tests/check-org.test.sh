@@ -645,6 +645,10 @@ printf 'package:\n\t@( cd _pkg && COPYFILE_DISABLE=1 tar --no-xattrs -czf ../x.t
 is 'no verify-release target: only the tar line is judged' "$(linux_tar_metadata "$TMP/tar-nogate.mk")" ''
 printf 'check:\n\t@tar -tzf dist/x.tar.gz >/dev/null\n\t@tar -xzf dist/x.tar.gz -C /tmp/x\n\t@tar -C dist -tzf x.tar.gz\n# old: tar -czf x.tar.gz *\n' > "$TMP/tar-read.mk"
 is 'listing, extracting and a commented-out tar -czf are not creation' "$(linux_tar_metadata "$TMP/tar-read.mk")" ''
+printf 'check:\n\t@n=$$(tar -xzOf x.tar.gz x | grep -acF -- v1); test "$$n" -gt 0\n' > "$TMP/tar-pipe.mk"
+is 'the c of a later command in the pipe is not tar creating' "$(linux_tar_metadata "$TMP/tar-pipe.mk")" ''
+printf 'package:\n\t@cd _pkg && tar -C out -czf ../x.tar.gz * && echo done\n' > "$TMP/tar-late.mk"
+[ -n "$(linux_tar_metadata "$TMP/tar-late.mk")" ] && ok 'a -czf after another tar option is still creation' || no 'a -czf after another tar option is still creation'
 printf 'build:\n\tgo build -o dist/x .\n' > "$TMP/tar-none.mk"
 is 'a Makefile that creates no tar archive is silent' "$(linux_tar_metadata "$TMP/tar-none.mk")" ''
 # The template itself, as the document states it, must pass.

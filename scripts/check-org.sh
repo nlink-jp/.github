@@ -430,12 +430,13 @@ open_release_gate() {
 
 # tar_create_lines MAKEFILE — the non-comment lines that create a tar archive:
 # `tar` followed by a short-option cluster holding c (-czf, -cf, -cJf) or
-# --create. Listing (-tzf) and extraction (-xzf) are not creation.
+# --create. Listing (-tzf) and extraction (-xzf) are not creation, and the option
+# must be tar's own: `tar -xzOf a.tar.gz b | grep -acF v` creates nothing.
 tar_create_lines() {
   awk '
     /^[ \t]*#/ { next }
     { l = " " $0 " " }
-    l ~ /[ \t;&|(]tar[ \t]/ && (l ~ /[ \t]-[A-Za-z]*c[A-Za-z]*[ \t]/ || l ~ /[ \t]--create[ \t]/) { print }
+    l ~ /[ \t;&|(]tar[ \t]([^;&|]*[ \t])?(-[A-Za-z]*c[A-Za-z]*|--create)[ \t]/ { print }
   ' "$1"
 }
 
