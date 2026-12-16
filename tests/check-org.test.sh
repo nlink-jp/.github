@@ -843,12 +843,27 @@ else
 fi
 errors=0; skipped=0
 
-# ---- each_submodule: one listing per series, replayed to every loop ----------
-series_submodules=$'        a\n        b/c'
-is 'each_submodule replays the listing line by line' "$(each_submodule | wc -l | tr -d ' ')" 2
-series_submodules=""
-_n=0; while IFS= read -r _l; do _n=$((_n + 1)); done < <(each_submodule)
-is 'a series without submodules runs no loop iteration (not one empty one)' "$_n" 0
+# ---- a series without submodules runs no loop iteration (not one empty one) ----
+S0="$TMP/no-subs"; mkdir -p "$S0/none"; git -C "$S0/none" init -q
+printf '%s\n' '.claude/settings.local.json' > "$S0/none/.gitignore"
+touch "$S0/none/CLAUDE.md" "$S0/none/README.md" "$S0/none/AGENTS.md" "$S0/none/.gitmodules"
+git -C "$S0/none" add -A; git -C "$S0/none" commit -q -m x
+errors=0; skipped=0
+check_series none "$S0/none" > "$TMP/series.out" 2>&1
+is 'a series without submodules fails nothing' "$errors" 0
+is 'and names nothing' "$(grep -cE 'NG|(OK|!!)\] :' "$TMP/series.out")" 0
+
+# A listing git could not finish leaves submodules nobody examined.
+printf '[submodule "x"]\n\tpath = x\n' > "$S0/none/.gitmodules"
+git -C "$S0/none" update-index --add --cacheinfo 160000,"$(git -C "$S0/none" rev-parse HEAD)",x
+mkdir -p "$S0/none/x"; git -C "$S0/none/x" init -q
+git() { case "$*" in *'submodule foreach'*) return 128 ;; esac; command git "$@"; }
+errors=0; skipped=0
+check_series none "$S0/none" > "$TMP/series.out" 2>&1
+unset -f git
+is 'a submodule listing that failed is NOT checked, not "no submodules"' \
+  "$(grep -c 'git submodule foreach` failed — .* NOT checked' "$TMP/series.out")" 1
+errors=0; skipped=0
 
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_KEY_1 GIT_CONFIG_VALUE_1 \
   GIT_CONFIG_KEY_2 GIT_CONFIG_VALUE_2 GIT_CONFIG_KEY_3 GIT_CONFIG_VALUE_3 GIT_CONFIG_KEY_4 GIT_CONFIG_VALUE_4
@@ -1259,6 +1274,101 @@ is 'a translation with one entry a level deeper is reported at that entry' \
 is 'a translation with an extra heading is reported' \
   "$(knowledge_mirror_depth "$_ja" "$(kdoc en-more.md "$_chap"$'\n\n### Entry 4\n\nw')")" \
   'heading 7: ja none, en ### at line 18'
+
+# ---- listed: the membership test that starts no child --------------------------
+in_list() { if listed "$1" "$2"; then echo yes; else echo no; fi; }
+is 'listed finds the first, a middle and the last line' \
+  "$(in_list a $'a\nb-c\nd')$(in_list b-c $'a\nb-c\nd')$(in_list d $'a\nb-c\nd')" yesyesyes
+is 'listed wants the whole line' "$(in_list b $'a\nb-c\nd')$(in_list c $'a\nb-c\nd')" nono
+is 'listed takes a name literally, not as a pattern' "$(in_list 'a*' $'abc')$(in_list '*' $'abc')" nono
+is 'nothing is listed in an empty list' "$(in_list a '')" no
+
+# latest_release leaves no writer behind a reader that has gone: with SIGPIPE
+# ignored, as some callers hand it down, the early exit was a failed command.
+_sp=$(trap '' PIPE; bash -c '
+  CHECK_ORG_LIB_ONLY=1 . "$1" /; org_repos_loaded=1; org_repos_state=ok
+  org_repos=$(awk "BEGIN { for (i = 0; i < 20000; i++) printf \"repo-%d\tfalse\tv1.0.%d\n\", i, i }")
+  v=$(latest_release repo-0); echo "$v"' _ "$HERE/../scripts/check-org.sh" 2>&1)
+is 'a release found early in a long listing does not end the run' "$_sp" v1.0.0
+
+# ---- a child that died is not an empty answer ----------------------------------
+# Process substitution is banned outright: its status cannot be looked at, and
+# bash 3.2 collects one descriptor per use until it damages its own heap.
+is 'check-org.sh uses no process substitution' \
+  "$(grep -nE '[<>]\(' "$HERE/../scripts/check-org.sh" | grep -vE '^[0-9]+:[[:space:]]*#' | grep -cE '(^|[[:space:]])[<>]\(')" 0
+
+# die SIGNAL — end the subshell this runs in by SIGNAL.
+die() { sh -c 'kill -'"$1"' "$PPID"'; sleep 5; }
+# after STATUS-MAKING-COMMAND: what `x=$(cmd) || survived` does next, in a shell of its own
+after() { ( x=$("$@") || survived $? 'reading x'; echo "went on [$x]" ) 2>/dev/null; echo "status $?"; }
+found_none() { return 1; }
+git_fatal() { return 128; }
+is 'a child that ended by itself with 1 found nothing: the run goes on' "$(after found_none | paste -sd' ' -)" 'went on [] status 0'
+is 'git fatal (128) is not a signal' "$(after git_fatal | paste -sd' ' -)" 'went on [] status 0'
+is 'SIGPIPE is a reader that had enough, not a death' "$(after die PIPE | paste -sd' ' -)" 'went on [] status 0'
+is 'SIGBUS stops the shell with its status' "$(after die BUS)" "status $((128 + $(kill -l BUS)))"
+is 'SIGTRAP stops the shell with its status' "$(after die TRAP)" 'status 133'
+nested() { local y; y=$(die TRAP) || survived $? 'inner'; echo "read $y"; }
+is 'a death two shells down reaches the caller' "$(after nested)" 'status 133'
+
+# run_of BODY — BODY as a run: the script's options and EXIT trap, one error
+# settled in an earlier section, one more recorded in the section that stops.
+run_of() {
+  bash -c '
+    CHECK_ORG_LIB_ONLY=1 . "$1" /; trap on_exit EXIT
+    die() { sh -c "kill -$1 \$PPID"; sleep 5; }
+    begin_section first; errors=$((errors + 1))
+    begin_section second; errors=$((errors + 1))
+    '"$1"'
+    begin_section verdict; run_finished=1
+    verdict "$errors" "$skipped" || exit 1' _ "$HERE/../scripts/check-org.sh" > "$TMP/run.out" 2>/dev/null
+  _rc=$?
+}
+has() { if grep -qF -- "$2" "$TMP/run.out"; then ok "$1"; else no "$1"; sed 's/^/        /' "$TMP/run.out" >&2; fi; }
+run_of ':'
+is 'a run that reaches its verdict reports it alone' "$(cat "$TMP/run.out")" 'Result: 2 check(s) failed.'
+run_of 'x=$(die TRAP) || survived $? "reading x"; echo "    [OK] second"'
+is 'a run stopped by a dead child does not exit 0' "$_rc" 1
+has 'it says where, of what, and doing what' 'the run stopped in "second": a process died of signal 5 (reading x)'
+has 'the stopped section counts neither as failed nor as passed' 'Result: 1 check(s) failed. INCOMPLETE — 1 item(s) not checked'
+is 'nothing after the death is printed as a result' "$(grep -c 'OK' "$TMP/run.out")" 0
+run_of 'false'
+has 'a command that fails outside any condition is named too, not a silent end' 'the run stopped in "second": a command failed with status 1'
+has 'and the run is INCOMPLETE' 'INCOMPLETE — 1 item(s) not checked'
+# A shell whose children all die, where no status was looked at: a command in a
+# condition. The next section boundary catches it.
+run_of 'echo() { if [ "$BASH_SUBSHELL" -gt 0 ]; then die BUS; else builtin echo "$@"; fi; }
+  if ! (die BUS); then errors=$((errors + 1)); echo "    [NG] second"; fi'
+has 'a shell that can start no child is caught at the section boundary' 'the run stopped in "second"'
+has 'and the failure it printed is not counted' 'Result: 1 check(s) failed. INCOMPLETE'
+
+# ---- check_mcp_protocol over more repositories than a descriptor table holds ---
+# 2026-12-16: 125 repositories, two process substitutions each. The handshake in
+# the last repository stands for what the dead searches did not report.
+_o="$TMP/many"
+for r in lib-series/mcp a-series/good a-series/bad; do mkdir -p "$_o/$r"; git -C "$_o/$r" init -q; done
+printf 'package x\nvar s = "initialize"\n' > "$_o/a-series/bad/h.go"; git -C "$_o/a-series/bad" add -A
+git -C "$_o/lib-series/mcp" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -q --allow-empty -m x
+git -C "$_o/lib-series/mcp" -c tag.gpgsign=false tag v0.3.0
+cat > "$TMP/many.sh" <<'EOS'
+lib="$1" org="$2" fds="$3"; set --
+CHECK_ORG_LIB_ONLY=1 . "$lib" /
+SERIES=(a-series) MCP_EXEMPT_FILES=(none/x)
+repos=""; for i in $(seq 1 300); do repos="$repos$org/a-series/good"$'\n'; done
+# Only the last repository is really searched; each search records how many
+# descriptors the shell that started it holds.
+mcp_toolserver_builders() { /bin/ls /dev/fd | wc -l >> "$fds"; }
+mcp_handshake_spellings() { case "$1" in */bad) printf '%s\n' 'h.go:2:var s = "initialize"' ;; esac; }
+errors=0
+check_mcp_protocol "$org" "$repos$org/a-series/bad"
+echo "errors=$errors"
+EOS
+/bin/bash "$TMP/many.sh" "$HERE/../scripts/check-org.sh" "$_o" "$TMP/fds" > "$TMP/run.out" 2>&1
+is 'every one of 301 repositories is searched' "$(wc -l < "$TMP/fds" | tr -d ' ')" 301
+_max=$(sort -n "$TMP/fds" | tail -1 | tr -d ' ')
+if [ "${_max:-999}" -lt 32 ]; then ok 'the loop holds no descriptor per repository'; else no "the loop holds no descriptor per repository (held ${_max:-?})"; fi
+has 'the handshake in the last repository is reported' 'a-series/bad/h.go:2'
+has 'and is one error' 'errors=1'
 
 echo "passed: $pass   failed: $fail"
 [ "$fail" -eq 0 ]

@@ -2719,6 +2719,16 @@ have.
 **Exit code:** `0` only if every check ran and passed; `1` if any check fails or
 anything was not checked (the summary then says INCOMPLETE).
 
+**A run that stops:** when a child process dies of a signal, or a command fails
+where nothing handles it, the run ends there and says in which section and why.
+That section counts neither as passed nor as failed, whatever it had printed, and
+the result is INCOMPLETE. The script uses no process substitution (`< <(…)`), and
+its test refuses one: macOS's bash 3.2 damages its own memory when a function
+collects enough of them to reach descriptor 256, every child it starts afterwards
+dies, and a process substitution has no status to tell that from "nothing found"
+— on 2026-12-16 the MCP check printed `[OK]` over searches that had died. Capture
+the list, look at its status, then read it (`survived` in the script).
+
 **Not in `check-org.sh`:** anything about this machine's running processes.
 This script judges repositories — their files, their history, their published
 artifacts. What a long-lived agent process happens to be executing is a

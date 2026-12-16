@@ -6,8 +6,8 @@
 #
 # Exit code: 0 only when every repository was found AND every check
 # ran AND passed. 1 when any check fails — or when anything was not
-# checked (a repository not found locally, GitHub's listing unavailable),
-# because what was not examined is not passing.
+# checked (a repository not found locally, GitHub's listing unavailable, a
+# child process that died), because what was not examined is not passing.
 
 set -euo pipefail
 
@@ -59,6 +59,75 @@ verdict() {
     msg="${msg}INCOMPLETE — $skips item(s) not checked; see the $WARN lines above."
   fi
   echo "Result: $msg"
+  return 1
+}
+
+# --- a child that died is not an empty answer ---------------------------------
+# No process substitution in this script. macOS's bash 3.2 keeps the descriptor
+# of each one until the shell runs an external command or the function returns,
+# so a loop of builtins collects them; at descriptor 256 exactly, its
+# add_fifo_list writes one byte past a 256-byte table. From there every child the
+# shell forks dies at once (SIGTRAP, SIGBUS) — and a process substitution has no
+# status to look at, so the findings it never printed read as "none". On
+# 2026-12-16 the loop of check_mcp_protocol over 125 repositories had reached 265
+# descriptors: its last searches died unseen, [OK] was printed over them, and the
+# next external command was counted as a failed check.
+#
+# A list is therefore captured first, its status looked at, and then read:
+#
+#   lines=$(cmd) || survived $? "what cmd reads"
+#   while IFS= read -r line; do [ -n "$line" ] || continue; ...; done <<< "$lines"
+#
+# (the guard, because a here-string of nothing is still one empty line).
+
+run_section="start"  # what the run is checking, for the line a stop prints
+stopped_at=""        # what the dead child was doing
+settled_errors=0     # errors as of the last section that ended in good health
+run_finished=0
+
+# killed STATUS — true when STATUS says a signal ended the process. SIGPIPE
+# (141) is not counted: that is a writer whose reader had read enough.
+killed() { [ "$1" -gt 128 ] && [ "$1" -lt 160 ] && [ "$1" -ne 141 ]; }
+
+# survived STATUS WHAT — returns when the child ended by itself, whatever its
+# status (as a process substitution did); ends the shell with STATUS when a
+# signal ended it. Inside $(...) that hands the status to the caller's own
+# `survived`; in the run itself on_exit reports it.
+survived() {
+  killed "$1" || return 0
+  stopped_at="$2"
+  exit "$1"
+}
+
+# begin_section NAME — call before each section, and before the verdict. The
+# damage above stays with the shell, so one that can still start a child now
+# could do so all through the section it just finished: that section's errors
+# are settled. This covers the places with no status to look at, such as an
+# external command inside a condition.
+begin_section() {
+  local alive
+  alive=$(echo alive) || survived $? "starting any child process"
+  settled_errors=$errors
+  run_section="$1"
+}
+
+# on_exit — the run's EXIT trap. A run that ends before its verdict says so: the
+# section it stopped in counts neither as passed nor as failed.
+on_exit() {
+  local rc=$? why
+  [ "$run_finished" -eq 0 ] || return 0
+  if killed "$rc"; then why="a process died of signal $((rc - 128))"; else why="a command failed with status $rc"; fi
+  echo ""
+  echo "    $WARN the run stopped in \"$run_section\": $why${stopped_at:+ ($stopped_at)}"
+  echo "         NOT checked: that section, whatever it printed above, and everything after it"
+  verdict "$settled_errors" "$((skipped + 1))" || true
+  exit 1
+}
+
+# listed NAME LIST — true when NAME is a line of LIST. No child process: this
+# decides inside conditions, where a dead one would read as "not listed".
+listed() {
+  case $'\n'"$2"$'\n' in *$'\n'"$1"$'\n'*) return 0 ;; esac
   return 1
 }
 
@@ -119,10 +188,12 @@ org_repos_ok() {
 }
 
 # latest_release NAME -> the repository's latest release tag; empty when it has
-# none, is not in the listing, or the listing is unavailable.
+# none, is not in the listing, or the listing is unavailable. awk reads to the
+# end: leaving at the match failed the printf behind it now and then, and under
+# pipefail and `set -e` that ended the whole run with no verdict (2026-12-16).
 latest_release() {
   load_org_repos
-  printf '%s\n' "$org_repos" | awk -F'\t' -v n="$1" '$1 == n { print $3; exit }'
+  printf '%s\n' "$org_repos" | awk -F'\t' -v n="$1" '$1 == n { print $3 }'
 }
 
 # --- archived repositories ---------------------------------------------------
@@ -136,7 +207,7 @@ is_archived() {
   local name="$1" dir="$2"
   load_org_repos
   if [ -n "$archived_list" ]; then
-    printf '%s\n' "$archived_list" | grep -qx -- "$name"
+    listed "$name" "$archived_list"
     return $?
   fi
   grep -q "\[$name\].*(archived)" "$dir/README.md" 2>/dev/null
@@ -152,7 +223,7 @@ is_archived() {
 has_release() {
   load_org_repos
   [ -n "$released_list" ] || return 1
-  printf '%s\n' "$released_list" | grep -qx -- "$1"
+  listed "$1" "$released_list"
 }
 
 # unreleased_claims — line filter: echoes README lines claiming nothing has
@@ -261,8 +332,9 @@ en_counterpart() {
 # pathspec `*` matches slashes as well, so `docs/*.md` also selects
 # docs/en/adr/0001-x.md and every document looks misfiled.
 mirror_problems() {
-  local dir="$1" rel want
+  local dir="$1" rel want docs
   [ -d "$dir" ] || return 0
+  docs=$(cd "$dir" && git ls-files README.md README.ja.md docs 2>/dev/null) || survived $? "listing the documents of $dir"
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
     case "$rel" in
@@ -292,7 +364,7 @@ mirror_problems() {
         echo "WARN $rel: documents are separated by language (docs/en, docs/ja)"
         ;;
     esac
-  done < <(cd "$dir" && git ls-files README.md README.ja.md docs 2>/dev/null)
+  done <<< "$docs"
 }
 
 # --- document references -----------------------------------------------------
@@ -653,12 +725,14 @@ is_go_repo() {
 # gofmt runs for the whole repository; only when it fails to read a file is
 # each file run on its own, to say which.
 gofmt_drift() {
-  local d="$1" f out rc=0
+  local d="$1" f out tracked rc=0
   local -a files=()
-  while IFS= read -r -d '' f; do
+  tracked=$(git -C "$d" ls-files -z -- '*.go' 2>/dev/null | tr '\0' '\n') || survived $? "listing the Go files of $d"
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
     case "/$f" in */testdata/*|*/vendor/*|*/third_party/*|*/node_modules/*) continue ;; esac
     [ -f "$d/$f" ] && files+=("$f")
-  done < <(git -C "$d" ls-files -z -- '*.go' 2>/dev/null)
+  done <<< "$tracked"
   [ "${#files[@]}" -gt 0 ] || return 0
   out=$(cd "$d" && gofmt -l -- "${files[@]}" 2>/dev/null) || rc=$?
   if [ "$rc" -eq 0 ]; then
@@ -718,10 +792,12 @@ bundled_cli_pin() {
 # trees, a repository-local module cache (`.go/`) and `third_party/` are not
 # the module's own code. Nothing when the module requires neither.
 toml_third_party() {
-  local gm="$1" dir line mod
+  local gm="$1" dir line mod requires
   [ -f "$gm" ] || return 0
   dir=$(dirname "$gm")
+  requires=$(grep -E 'github\.com/(BurntSushi/toml|pelletier/go-toml)' "$gm" | grep -v -E '^[[:space:]]*//') || survived $? "reading $gm"
   while IFS= read -r line; do
+    [ -n "$line" ] || continue
     mod=$(printf '%s\n' "$line" | grep -o -E 'github\.com/(BurntSushi/toml|pelletier/go-toml(/v2)?)' | head -1)
     [ -n "$mod" ] || continue
     if printf '%s\n' "$line" | grep -q '// indirect' \
@@ -730,7 +806,7 @@ toml_third_party() {
     else
       printf 'fail %s\n' "$mod"
     fi
-  done < <(grep -E 'github\.com/(BurntSushi/toml|pelletier/go-toml)' "$gm" | grep -v -E '^[[:space:]]*//' || true)
+  done <<< "$requires"
 }
 
 # --- MCP protocol module (organization ADR-030 §6) -----------------------------
@@ -858,7 +934,9 @@ mcp_handshake_spellings() {
 # package's name is the import's alias, or server; a dot import is read as
 # a bare New.
 mcp_toolserver_builders() {
-  local f line name pat
+  local f line name pat files
+  files=$(git -C "$1" -c core.quotePath=false grep -l -I -F '"github.com/nlink-jp/mcp/server"' -- \
+    '*.go' ':(exclude)*_test.go' ':(exclude)vendor/*' ':(exclude)*/vendor/*' 2>/dev/null) || survived $? "searching $1"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     line=$(grep -m1 -E '"github\.com/nlink-jp/mcp/server"' "$1/$f" || true)
@@ -873,8 +951,7 @@ mcp_toolserver_builders() {
       pat="(^|[^A-Za-z0-9_.])$name\\.New\\("
     fi
     if grep -qE "$pat" "$1/$f"; then printf '%s\n' "$f"; fi
-  done < <(git -C "$1" -c core.quotePath=false grep -l -I -F '"github.com/nlink-jp/mcp/server"' -- \
-    '*.go' ':(exclude)*_test.go' ':(exclude)vendor/*' ':(exclude)*/vendor/*' 2>/dev/null || true)
+  done <<< "$files"
 }
 
 # mcp_trim TEXT -> TEXT without leading and trailing white space.
@@ -890,7 +967,7 @@ mcp_trim() {
 mcp_exempt() {
   local path="${1%%:*}" rest text e
   rest="${1#*:}"
-  text=$(mcp_trim "${rest#*:}")
+  text=$(mcp_trim "${rest#*:}") || survived $? "reading $path"
   for e in "${MCP_EXEMPT_FILES[@]}"; do
     [ "$path" = "$e" ] && return 0
   done
@@ -928,7 +1005,8 @@ mcp_stale_names() {
     while IFS= read -r line; do
       [ "${line%%:*}" = "$path" ] || continue
       line="${line#*:}"
-      [ "$(mcp_trim "${line#*:}")" = "$text" ] && { used=1; break; }
+      line=$(mcp_trim "${line#*:}") || survived $? "reading $path"
+      [ "$line" = "$text" ] && { used=1; break; }
     done <<< "$all"
     [ "$used" -eq 1 ] || printf '%s: %s\n' "$path" "$text"
   done
@@ -936,10 +1014,11 @@ mcp_stale_names() {
 
 # check_mcp_protocol DEST REPOS — the ADR-030 §6 check over the org root DEST
 # and REPOS (absolute paths, one per line, as series_repos prints them).
-# Status 1 when it fails; a check it cannot run adds to $skipped instead.
+# Failing adds one to $errors; a check it cannot run adds to $skipped instead.
+# Call it plainly: on the left of || nothing in it would stop on an error.
 check_mcp_protocol() {
   local dest="$1" repos="$2" mcpdir latest series gm cdir cname kind what
-  local err=0 count=0 tcount=0 spell="" read="" hand=0 built=0 r rel s n
+  local err=0 count=0 tcount=0 spell="" read="" hand=0 built=0 r rel s n found
   echo "==> MCP protocol module (nlink-jp/mcp, ADR-030 §6)"
   mcpdir="$dest/lib-series/mcp"
   if [ ! -e "$mcpdir/.git" ]; then  # a submodule's .git is a file
@@ -947,7 +1026,7 @@ check_mcp_protocol() {
     skipped=$((skipped + 1))
     return 0
   fi
-  latest=$(mcp_latest_tag "$mcpdir")
+  latest=$(mcp_latest_tag "$mcpdir") || survived $? "reading the tags of $mcpdir"
   if [ -z "$latest" ]; then
     echo "    $WARN lib-series/mcp has no version tag — NOT checked"
     skipped=$((skipped + 1))
@@ -956,10 +1035,11 @@ check_mcp_protocol() {
   for series in "${SERIES[@]}"; do
     for gm in "$dest/$series"/*/go.mod; do
       [ -f "$gm" ] || continue
-      cdir=$(dirname "$gm")
+      cdir="${gm%/*}"
       [ "$cdir" = "$mcpdir" ] && continue
       cname="${cdir#"$dest"/}"
-      grep -v -E '^[[:space:]]*//' "$gm" | grep -q -E 'github\.com/nlink-jp/mcp v' && count=$((count + 1))
+      grep -v -E '^[[:space:]]*//' "$gm" | grep -E 'github\.com/nlink-jp/mcp v' >/dev/null && count=$((count + 1))
+      found=$(mcp_require_findings "$gm" "$MCP_FLOOR") || survived $? "reading $gm"
       while read -r kind what; do
         case "$kind" in
           stale)
@@ -969,29 +1049,34 @@ check_mcp_protocol() {
             echo "    $FAIL $cname requires $what (the MCP protocol comes from github.com/nlink-jp/mcp)"
             err=1 ;;
         esac
-      done < <(mcp_require_findings "$gm" "$MCP_FLOOR")
-      grep -v -E '^[[:space:]]*//' "$gm" | grep -q -E 'github\.com/nlink-jp/mcptool v' && tcount=$((tcount + 1))
+      done <<< "$found"
+      grep -v -E '^[[:space:]]*//' "$gm" | grep -E 'github\.com/nlink-jp/mcptool v' >/dev/null && tcount=$((tcount + 1))
+      found=$(mcptool_require_findings "$gm" "$MCPTOOL_FLOOR") || survived $? "reading $gm"
       while read -r kind what; do
         [ "$kind" = stale ] || continue
         echo "    $FAIL $cname requires nlink-jp/mcptool $what, below the floor $MCPTOOL_FLOOR (ADR-031 §3)"
         err=1
-      done < <(mcptool_require_findings "$gm" "$MCPTOOL_FLOOR")
+      done <<< "$found"
+      found=$(mcptool_workdir_findings "$gm" "$MCPTOOL_WORKDIR_FLOOR") || survived $? "reading $cdir"
       while read -r kind what; do
         [ "$kind" = stale ] || continue
         echo "    $FAIL $cname takes work_dir (imports mcptool/workdir) and requires nlink-jp/mcptool $what, below $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3)"
         err=1
-      done < <(mcptool_workdir_findings "$gm" "$MCPTOOL_WORKDIR_FLOOR")
+      done <<< "$found"
     done
   done
   while IFS= read -r r; do
     [ -n "$r" ] && [ "$r" != "$mcpdir" ] || continue
     rel="${r#"$dest"/}"
     read="$read$rel"$'\n'
+    found=$(mcp_handshake_spellings "$r") || survived $? "searching $r"
     while IFS= read -r s; do
-      [ -n "$s" ] && spell="$spell$rel/$s"$'\n'
-    done < <(mcp_handshake_spellings "$r")
+      [ -n "$s" ] || continue
+      spell="$spell$rel/$s"$'\n'
+    done <<< "$found"
     # The conventions module is the one place that builds a ToolServer.
     [ "$r" = "$dest/lib-series/mcptool" ] && continue
+    found=$(mcp_toolserver_builders "$r") || survived $? "searching $r"
     while IFS= read -r s; do
       [ -n "$s" ] || continue
       if [ "$built" -eq 0 ]; then
@@ -999,7 +1084,7 @@ check_mcp_protocol() {
         built=1
       fi
       echo "      $rel/$s"
-    done < <(mcp_toolserver_builders "$r")
+    done <<< "$found"
   done <<< "$repos"
   [ "$built" -eq 0 ] || err=1
   while IFS= read -r s; do
@@ -1012,11 +1097,13 @@ check_mcp_protocol() {
     echo "      $s"
   done <<< "$spell"
   [ "$hand" -eq 0 ] || err=1
+  found=$(mcp_stale_names "$spell" "$read") || survived $? "comparing the names of ADR-030 §6"
   while IFS= read -r n; do
     [ -z "$n" ] || echo "    $WARN named in ADR-030 §6 but spells no handshake any more (drop it in the next amendment): $n"
-  done < <(mcp_stale_names "$spell" "$read")
+  done <<< "$found"
   if [ "$err" -ne 0 ]; then
-    return 1
+    errors=$((errors + 1))
+    return 0
   fi
   echo "    $PASS mcp: $count consumer(s) at or above the floor $MCP_FLOOR (newest $latest), no other protocol layer, the handshake spelled only where ADR-030 §6 names it"
   echo "    $PASS mcptool: $tcount consumer(s) at or above the floor $MCPTOOL_FLOOR, those taking work_dir at or above $MCPTOOL_WORKDIR_FLOOR (ADR-031 §3); no server built on the ToolServer outside it (ADR-031 §6)"
@@ -1183,14 +1270,16 @@ FETCH_JOBS=8
 # spelled under DEST as the checks spell them — foreach's $toplevel is the
 # physical path, and differs wherever DEST runs through a symlink.
 series_repos() {
-  local dest="$1" series sub
+  local dest="$1" series sub subs
   shift
   for series in "$@"; do
     [ -d "$dest/$series/.git" ] || continue
     echo "$dest/$series"
+    subs=$(git -C "$dest/$series" submodule foreach --quiet 'echo "$displaypath"' 2>/dev/null) || survived $? "listing the submodules of $series"
     while IFS= read -r sub; do
+      [ -n "$sub" ] || continue
       echo "$dest/$series/$sub"
-    done < <(git -C "$dest/$series" submodule foreach --quiet 'echo "$displaypath"' 2>/dev/null || true)
+    done <<< "$subs"
   done
 }
 
@@ -1212,7 +1301,7 @@ fetch_all() {
 fetch_failed_list=""
 fetch_failed() {
   [ -n "$fetch_failed_list" ] || return 1
-  printf '%s\n' "$fetch_failed_list" | grep -qxF -- "$1"
+  listed "$1" "$fetch_failed_list"
 }
 
 # origin_ref DIR REF... -> the commit of the first REF that exists in DIR;
@@ -1229,12 +1318,9 @@ origin_ref() {
   return 0
 }
 
-# each_submodule — the current series' submodules, one per line, exactly as
-# `git submodule foreach` printed them in check_series; nothing when there are none.
+# series_submodules — the current series' submodules, one per line, exactly as
+# `git submodule foreach` printed them in check_series; empty when there are none.
 series_submodules=""
-each_submodule() {
-  [ -z "$series_submodules" ] || printf '%s\n' "$series_submodules"
-}
 
 check_series() {
   local series="$1"
@@ -1244,8 +1330,15 @@ check_series() {
 
   # Every loop below walks the same list. `git submodule foreach` runs a process
   # per submodule (0.3 s for util-series) and was called 16 times per series, so
-  # it runs once here; a failure reads as no submodules, as it did in each loop.
-  series_submodules=$(git -C "$dir" submodule foreach --quiet 'echo "        $displaypath"') || true
+  # it runs once here. When it fails the submodules it did not name go
+  # unexamined, so the series is not fully checked.
+  local rc=0 found
+  series_submodules=$(git -C "$dir" submodule foreach --quiet 'echo "        $displaypath"') || rc=$?
+  survived "$rc" "listing the submodules of $series"
+  if [ "$rc" -ne 0 ]; then
+    echo "    $WARN submodules: \`git submodule foreach\` failed — those it did not list are NOT checked"
+    skipped=$((skipped + 1))
+  fi
 
   # 1. Remote sync (origin was fetched up front by fetch_all). Not compared
   #    when that fetch failed or there is no remote branch: the ref is stale
@@ -1316,10 +1409,11 @@ check_series() {
   if [ -f "$dir/.gitmodules" ] && [ -f "$dir/README.md" ]; then
     local missing=""
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       name=$(basename "$subpath")
       grep -q "github.com/nlink-jp/$name" "$dir/README.md" || missing="$missing $name"
-    done < <(each_submodule)
+    done <<< "$series_submodules"
     if [ -z "$missing" ]; then
       echo "    $PASS README.md: every submodule cataloged"
     else
@@ -1354,12 +1448,13 @@ check_series() {
     if [ -n "$archived_list" ]; then
       local misfiled=""
       while IFS= read -r subpath; do
+        [ -n "$subpath" ] || continue
         subpath="${subpath#        }"
         name=$(basename "$subpath")
-        if printf '%s\n' "$archived_list" | grep -qx -- "$name"; then
+        if listed "$name" "$archived_list"; then
           misfiled="$misfiled $name"
         fi
-      done < <(each_submodule)
+      done <<< "$series_submodules"
       if [ -z "$misfiled" ]; then
         echo "    $PASS no archived repository registered here"
       else
@@ -1374,6 +1469,7 @@ check_series() {
   # 6. Submodule build conventions
   if [ -f "$dir/.gitmodules" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1383,8 +1479,10 @@ check_series() {
       if [ -f "$makefile" ]; then
         # Check: make build must output to dist/. Compared on the resolved
         # value, so any variable name is fine (BIN_DIR := dist passes).
+        found=$(makefile_build_dirs "$makefile") || survived $? "reading $makefile"
         while IFS= read -r outdir; do
           case "$outdir" in
+            '')          continue ;;
             dist|dist/*) continue ;;   # conventional
             '?')         continue ;;   # unresolvable — don't guess
             .) echo "    $FAIL $name: make build outputs to project root (must use dist/)" ;;
@@ -1392,7 +1490,7 @@ check_series() {
           esac
           errors=$((errors + 1))
           break
-        done < <(makefile_build_dirs "$makefile")
+        done <<< "$found"
       fi
 
       if [ -f "$gitignore" ]; then
@@ -1409,12 +1507,13 @@ check_series() {
           fi
         fi
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 7. Scan for likely secrets in tracked files
   if [ -f "$dir/.gitmodules" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1429,12 +1528,13 @@ check_series() {
         echo "$secret_hits" | sed 's/^/            /'
         errors=$((errors + 1))
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 8. go.mod must not contain local replace directives (leaks local paths)
   if [ -f "$dir/.gitmodules" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1447,7 +1547,7 @@ check_series() {
         echo "$replace_hits" | sed 's/^/            /'
         errors=$((errors + 1))
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 9. .gitmodules must use HTTPS URLs (not SSH)
@@ -1467,6 +1567,7 @@ check_series() {
   if [ -f "$dir/.gitmodules" ] && [ -d "$DEST/.github/templates" ]; then
     tpl="$DEST/.github/templates"
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1493,7 +1594,7 @@ check_series() {
           errors=$((errors + 1))
         fi
       done
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 10b. Vendored skill validator matches canonical (.github/templates).
@@ -1504,6 +1605,7 @@ check_series() {
   #      sync-checked.
   if [ -f "$dir/.gitmodules" ] && [ -f "$DEST/.github/templates/validate-skill.sh" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1513,19 +1615,21 @@ check_series() {
         echo "    $FAIL $name: tests/validate-skill.sh drifted from .github/templates/validate-skill.sh (ADR-006)"
         errors=$((errors + 1))
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 11. Tracked files must not carry this machine's home directory
   #     accounts is built with a read loop, not mapfile: macOS ships bash 3.2
   #     and mapfile is a bash 4 builtin.
   accounts=()
+  found=$(local_accounts) || survived $? "reading this machine's account names"
   while IFS= read -r acct; do
     [ -n "$acct" ] && accounts+=("$acct")
-  done < <(local_accounts)
+  done <<< "$found"
 
   if [ -f "$dir/.gitmodules" ] && [ "${#accounts[@]}" -gt 0 ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1538,7 +1642,7 @@ check_series() {
         echo "$home_hits" | sed 's/^/            /'
         errors=$((errors + 1))
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 12. A shipped tool's README must not say it has not shipped.
@@ -1546,6 +1650,7 @@ check_series() {
   #     written at scaffold time survives every release that disproves it.
   if [ -f "$dir/.gitmodules" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1560,7 +1665,7 @@ check_series() {
           errors=$((errors + 1))
         fi
       done
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 12b. A Swift app's cask states the macOS floor its package declares.
@@ -1568,6 +1673,7 @@ check_series() {
   #      there, and this script is otherwise usable without it.
   if [ -f "$dir/.gitmodules" ] && [ -d "$DEST/homebrew-tap/Casks" ]; then
     while IFS= read -r subpath; do
+      [ -n "$subpath" ] || continue
       subpath="${subpath#        }"
       subdir="$dir/$subpath"
       name=$(basename "$subpath")
@@ -1588,12 +1694,13 @@ check_series() {
         echo "         set BREW_MACOS_FLOOR := $want in its Makefile; the template default is :big_sur"
         errors=$((errors + 1))
       fi
-    done < <(each_submodule)
+    done <<< "$series_submodules"
   fi
 
   # 13. Language mirrors (CONVENTIONS.md §Documentation structure)
   echo "    language mirrors:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     problems=$(mirror_problems "$dir/$subpath")
@@ -1612,12 +1719,13 @@ check_series() {
       printf '%s\n' "$layout" | sed 's/^/            /'
       skipped=$((skipped + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 16. A GUI that bundles a CLI ships the CLI's current release. Whether it
   #     pins one at all needs no network, so that half runs without gh.
   echo "    bundled CLI:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     ref=$(bundled_cli_pin "$dir/$subpath/Makefile")
@@ -1638,11 +1746,12 @@ check_series() {
       echo "             its users cannot get the CLI fix any other way"
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 15. The release gate fails closed (see open_release_gate above).
   echo "    release gate:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     why=$(open_release_gate "$dir/$subpath/Makefile")
@@ -1652,11 +1761,12 @@ check_series() {
       echo "             then .github/scripts/exercise-release-gate.sh to prove it"
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 17. Linux archives carry no macOS metadata (see linux_tar_metadata above).
   echo "    linux archive metadata:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     is_archived "$name" "$dir" && continue
@@ -1668,11 +1778,12 @@ check_series() {
       echo "             then .github/scripts/exercise-release-gate.sh to prove it"
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 18. A GUI's release gate checks its zip (see missing_app_icon_gate above).
   echo "    app zip gate:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     is_archived "$name" "$dir" && continue
@@ -1683,11 +1794,12 @@ check_series() {
       echo "             on the release zip (CONVENTIONS.md §Code Signing → Verifying a release)"
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 19. A GUI's release zip is made without macOS metadata (see app_zip_metadata above).
   echo "    app zip metadata:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     is_archived "$name" "$dir" && continue
@@ -1697,14 +1809,16 @@ check_series() {
       printf '%s\n' "$lines" | sed 's/^[[:space:]]*/             /'
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 20. A Go release is built past govulncheck (see ungated_release_targets above).
   echo "    vulnerability gate:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     is_archived "$name" "$dir" && continue
+    found=$(go_makefiles "$dir/$subpath") || survived $? "listing the Makefiles of $name"
     while IFS= read -r makefile; do
       [ -n "$makefile" ] || continue
       why=$(ungated_release_targets "$makefile" | paste -sd' ' -)
@@ -1713,12 +1827,13 @@ check_series() {
       echo "             make the target depend on one whose recipe runs \`govulncheck\`"
       echo "             (CONVENTIONS.md §Code Signing → Per-project Makefile integration)"
       errors=$((errors + 1))
-    done < <(go_makefiles "$dir/$subpath")
-  done < <(each_submodule)
+    done <<< "$found"
+  done <<< "$series_submodules"
 
   # 21. A Go repository's tracked source is gofmt-clean (see gofmt_drift above).
   echo "    Go formatting:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     is_archived "$name" "$dir" && continue
@@ -1730,21 +1845,22 @@ check_series() {
     echo "             run \`go fmt ./...\` in each module of $subpath (never \`gofmt -w .\`)"
     echo "             (CONVENTIONS.md §Scaffold checklist → Repository structure (Go))"
     errors=$((errors + 1))
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 14. Document references resolve (CONVENTIONS.md §Documentation structure)
   echo "    document references:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
     problems=$(broken_links "$dir/$subpath")
     [ -n "$problems" ] || continue
     count=$(printf '%s\n' "$problems" | wc -l | tr -d ' ')
     echo "        $FAIL $name: $count link(s) point at a path that does not exist"
-    printf '%s\n' "$problems" | head -8 | sed 's/^/            /'
+    printf '%s\n' "$problems" | sed -n '1,8s/^/            /p'
     [ "$count" -le 8 ] && : || echo "            … and $((count - 8)) more"
     errors=$((errors + 1))
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 
   # 14. Submodule pointers vs origin/main
   #     (was check 11 before the home-path and release-status checks)
@@ -1754,6 +1870,7 @@ check_series() {
 
   echo "    submodules:"
   while IFS= read -r subpath; do
+    [ -n "$subpath" ] || continue
     subpath="${subpath#        }" # strip indent from submodule foreach
     subdir="$dir/$subpath"
 
@@ -1777,7 +1894,7 @@ check_series() {
       echo "                latest:   $latest"
       errors=$((errors + 1))
     fi
-  done < <(each_submodule)
+  done <<< "$series_submodules"
 }
 
 # knowledge_heading_depth FILE — one line per heading at the wrong depth in a
@@ -1823,14 +1940,23 @@ knowledge_heading_levels() {
 # knowledge_mirror_depth JA EN — the first heading whose depth differs between
 # a document and its translation (or where one has more headings), or nothing.
 knowledge_mirror_depth() {
-  paste <(knowledge_heading_levels "$1") <(knowledge_heading_levels "$2") | awk -F'\t' '
-    {
-      split($1, j, ":"); split($2, e, ":")
-      if (j[1] != e[1]) {
-        printf "heading %d: ja %s, en %s\n", NR,
-          ($1 == "" ? "none" : j[1] " at line " j[2]),
-          ($2 == "" ? "none" : e[1] " at line " e[2])
-        exit
+  local ja en
+  ja=$(knowledge_heading_levels "$1") || survived $? "reading $1"
+  en=$(knowledge_heading_levels "$2") || survived $? "reading $2"
+  printf '%s\n==\n%s\n' "$ja" "$en" | awk '
+    $0 == "==" { second = 1; next }
+    $0 == "" { next }
+    !second { ja[++nj] = $0; next }
+    { en[++ne] = $0 }
+    END {
+      for (i = 1; i <= nj || i <= ne; i++) {
+        split(ja[i], j, ":"); split(en[i], e, ":")
+        if (j[1] != e[1]) {
+          printf "heading %d: ja %s, en %s\n", i,
+            (ja[i] == "" ? "none" : j[1] " at line " j[2]),
+            (en[i] == "" ? "none" : e[1] " at line " e[2])
+          exit
+        }
       }
     }'
 }
@@ -1840,6 +1966,8 @@ knowledge_mirror_depth() {
 if [ "${CHECK_ORG_LIB_ONLY:-}" = "1" ]; then
   return 0 2>/dev/null || exit 0
 fi
+
+trap on_exit EXIT
 
 echo "Destination: $DEST"
 echo ""
@@ -1863,6 +1991,7 @@ if ! org_repos_ok; then
 fi
 
 for series in "${SERIES[@]}"; do
+  begin_section "$series"
   target="$DEST/$series"
   if [ ! -d "$target/.git" ]; then
     echo "==> $series"
@@ -1879,6 +2008,7 @@ done
 # so the series loop never sees it. What can rot silently: the en/ja document
 # sets drifting apart, and a document existing without a catalog row (or vice
 # versa). Both are cheap to verify offline.
+begin_section "knowledge"
 echo "==> knowledge (standalone)"
 kdir="$DEST/knowledge"
 if [ ! -d "$kdir/.git" ]; then
@@ -1893,10 +2023,16 @@ else
     fi
   done
   # en/ja mirror: identical basename sets in docs/en and docs/ja.
-  mirror_diff=$(diff <(ls "$kdir/docs/en" 2>/dev/null) <(ls "$kdir/docs/ja" 2>/dev/null) || true)
-  if [ -n "$mirror_diff" ]; then
+  en_docs=$(ls "$kdir/docs/en" 2>/dev/null) || survived $? "listing knowledge/docs/en"
+  ja_docs=$(ls "$kdir/docs/ja" 2>/dev/null) || survived $? "listing knowledge/docs/ja"
+  if [ "$en_docs" != "$ja_docs" ]; then
     echo "    $FAIL knowledge: docs/en and docs/ja file sets differ:"
-    printf '%s\n' "$mirror_diff" | sed 's/^/      /'
+    while IFS= read -r f; do
+      [ -z "$f" ] || listed "$f" "$ja_docs" || echo "      only in docs/en: $f"
+    done <<< "$en_docs"
+    while IFS= read -r f; do
+      [ -z "$f" ] || listed "$f" "$en_docs" || echo "      only in docs/ja: $f"
+    done <<< "$ja_docs"
     kerr=1
   fi
   # Every document has a catalog row in the matching README, and no row is stale.
@@ -1914,9 +2050,11 @@ else
   for doc in "$kdir"/docs/ja/*.md "$kdir"/docs/en/*.md; do
     [ -f "$doc" ] || continue
     rel=${doc#"$kdir"/}
+    found=$(knowledge_heading_depth "$doc") || survived $? "reading $rel"
     while IFS= read -r why; do
+      [ -n "$why" ] || continue
       echo "    $FAIL knowledge: $rel:$why"; kerr=1
-    done < <(knowledge_heading_depth "$doc")
+    done <<< "$found"
   done
   for doc in "$kdir"/docs/ja/*.md; do
     base=$(basename "$doc")
@@ -1937,6 +2075,7 @@ echo ""
 
 # Tap currency: the formula/cask a user installs from must point at the current
 # release (see brew_version and check_tap above).
+begin_section "homebrew-tap"
 echo "==> homebrew-tap (standalone)"
 tdir="$DEST/homebrew-tap"
 if [ ! -d "$tdir/.git" ]; then
@@ -1952,6 +2091,7 @@ echo ""
 # consumer growing a copy of the credential list again, and the runtimes'
 # list (gem-agent / lagent internal/sandbox/lane.go, which do not depend on
 # pathguard yet) drifting from pathguard's copy of it.
+begin_section "pathguard"
 echo "==> pathguard (lib-series/pathguard and its consumers)"
 pgdir="$DEST/lib-series/pathguard"
 if [ ! -e "$pgdir/.git" ]; then  # a submodule's .git is a file
@@ -1998,7 +2138,10 @@ else
         echo "    $WARN ${lane#"$DEST"/} not found — NOT compared"
         continue
       fi
-      if ! out=$(go run "$SCRIPT_DIR/runtime-lists.go" -lane "$lane" -fixture "$pgdir/testdata/runtime-lists.json" 2>&1); then
+      rc=0
+      out=$(go run "$SCRIPT_DIR/runtime-lists.go" -lane "$lane" -fixture "$pgdir/testdata/runtime-lists.json" 2>&1) || rc=$?
+      survived "$rc" "comparing ${lane#"$DEST"/}"
+      if [ "$rc" -ne 0 ]; then
         echo "    $FAIL ${lane#"$DEST"/} differs from pathguard's runtime-lists.json:"
         printf '%s\n' "$out" | sed 's/^/      /'
         pgerr=1
@@ -2017,12 +2160,14 @@ echo ""
 
 # TOML decoding (organization ADR-026): no module requires a third-party TOML
 # decoder itself; one that receives it through another dependency is named.
+begin_section "TOML decoding"
 echo "==> TOML decoding (nlink-jp/toml, ADR-026)"
 tmerr=0 tmcount=0
 for gm in "$DEST"/*/*/go.mod; do
   [ -f "$gm" ] || continue
   cname=$(dirname "$gm"); cname="${cname#"$DEST"/}"
   grep -q 'github.com/nlink-jp/toml v' "$gm" && tmcount=$((tmcount + 1))
+  found=$(toml_third_party "$gm") || survived $? "reading $gm"
   while read -r kind mod; do
     case "$kind" in
       fail)
@@ -2031,7 +2176,7 @@ for gm in "$DEST"/*/*/go.mod; do
       indirect)
         echo "    $WARN $cname receives $mod only through another dependency (reported, not failed)" ;;
     esac
-  done < <(toml_third_party "$gm")
+  done <<< "$found"
 done
 if [ "$tmerr" -eq 0 ]; then
   echo "    $PASS toml: $tmcount module(s) on nlink-jp/toml, none requires BurntSushi/toml or pelletier/go-toml itself"
@@ -2043,22 +2188,27 @@ echo ""
 # MCP protocol (organization ADR-030 §6): every server, client and relay
 # requires nlink-jp/mcp at its newest tag, none is built on another protocol
 # layer, and outside the module only the names of §6 spell the handshake.
-check_mcp_protocol "$DEST" "$repos" || errors=$((errors + 1))
+begin_section "MCP protocol module"
+check_mcp_protocol "$DEST" "$repos"
 echo ""
 
 # Machine-level agent guards. Repo conventions cannot enforce these — they
 # live in ~/.claude — so audit them here instead of trusting that whoever
 # set the machine up remembered.
+begin_section "agent guards"
 echo "==> agent guards (this machine)"
 if [ -x "$SCRIPT_DIR/install-claude-guards.sh" ]; then
-  if ! "$SCRIPT_DIR/install-claude-guards.sh" --check; then
-    errors=$((errors + 1))
-  fi
+  rc=0
+  "$SCRIPT_DIR/install-claude-guards.sh" --check || rc=$?
+  survived "$rc" "running install-claude-guards.sh --check"
+  [ "$rc" -eq 0 ] || errors=$((errors + 1))
 else
   echo "    $WARN install-claude-guards.sh not found or not executable"
 fi
 echo ""
 
+begin_section "verdict"
+run_finished=1
 if ! verdict "$errors" "$skipped"; then
   exit 1
 fi
