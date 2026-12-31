@@ -1640,13 +1640,14 @@ reads tracked files, and nothing read the archives.
 |---|---|---|
 | Go, cgo included | `go build -trimpath` (`wails build -trimpath`) | scat, active-lens and nagent: none left |
 | Swift | `strip -S` on the executable, after it is copied into the bundle and **before** it is signed | the 19 released apps: none left |
-| C / C++ linked into a Go binary | `-ffile-prefix-map=$(HOME)=~` in `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`; `-trimpath` does not reach a library cmake built | ggml's base library: 15 to none |
+| C / C++ linked into a Go binary | `-ffile-prefix-map=$(HOME)=~` in `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS`, `CMAKE_OBJC_FLAGS` and `CMAKE_OBJCXX_FLAGS` — the Metal backends are Objective-C, which the first two do not reach; `-trimpath` does not reach a library cmake built | image-forge and voice-scribe, whole binary: none left |
 | arduino-cli firmware | the same flag in `compiler.c.extra_flags` and `compiler.cpp.extra_flags` | m5-system-panel's firmware: 3 to none |
 | Rust (Tauri) | `RUSTFLAGS=--remap-path-prefix=$(HOME)=~` | not measured — no active repository builds with it |
 
-- **An existing cmake build tree keeps its old flags.** image-forge and
-  voice-scribe configure once and reuse the tree; adding the flag to the
-  Makefile changes nothing until the tree is configured and built afresh.
+- **An existing cmake build tree keeps its old flags.** Adding the flag to the
+  Makefile changes nothing in a tree that is already configured, so the Makefile
+  looks for the flag in `CMakeCache.txt` and configures again without it
+  (image-forge and voice-scribe do).
 - **A GUI that bundles a CLI ships the CLI's paths too.** Release the CLI first.
 - **`strip -S` takes the line numbers out of crash reports.** Where they are
   needed, run `dsymutil` on the executable before stripping it and keep the
@@ -1659,10 +1660,10 @@ account's home. It reads the archives rather than the flags, so it holds
 whatever the language and whichever dependency brought the path. A prebuilt
 library's own builder (`/Users/runner/…`) is not refused.
 
-**Existing repositories are converted at their next release**, not re-released
-for this: add the flag, the script and the call before tagging. `check-org.sh`
-(check 22) fails a repository whose latest release is from 2026-12-31 or later,
-or that has not released yet, without the call; older ones it only counts.
+`check-org.sh` (check 22) fails any repository whose `verify-release` does not
+make the call. Every repository was converted in one pass (2026-12-31), not left
+for its next release to remember; nothing was re-released for it, so an archive
+published before then may still hold paths until the tool's next version.
 
 ### Why no stapling for CLI binaries
 
@@ -2612,9 +2613,8 @@ Before tagging a release, verify every item:
       `<name>-v<version>-<os>-<arch>.<ext>`, canonical in-archive binary,
       darwin is **arm64-only** zip (no darwin-amd64, no `.dmg`).
 - [ ] `verify-release` calls `scripts/verify-build-paths.py`, and the build
-      keeps this machine's paths out (§Build paths in release archives). A
-      repository last released before 2026-12-31 does not have this yet: add
-      it before tagging — once tagged, a refusal costs the version
+      keeps this machine's paths out (§Build paths in release archives);
+      settle this before tagging — once tagged, a refusal costs the version
 - [ ] Skill repos instead ship one `dist/<skill>-vX.Y.Z.zip`: unzip it and
       verify the zip root is the skill folder with `SKILL.md` directly
       inside (ADR-004). Code signing, notarization, and the per-platform
@@ -2757,7 +2757,7 @@ have.
 | 18 | App zip gate | A Makefile that builds an `.app` (it runs `stapler validate`) whose `verify-release` recipe does not call `verify-app-zip.sh` on the release zip, or that has no `verify-release` at all. All 19 GUI repositories were given the call on 2026-09-27; this is what makes a new GUI carry it — m5-system-panel shipped iconless as a new repository, which a sweep of existing ones cannot reach. Read from the recipe alone, as in 15. Archived repositories are skipped |
 | 19 | App zip metadata | A non-comment line of an `.app`-building Makefile that zips with `ditto` (`-c` and `-k`) without both `--norsrc` and `--noextattr`: the zip then carries `._` entries that break the bundle's seal under a plain `unzip` (18 of 19 GUI releases did; converted 2026-09-27). The producing-side counterpart of 18, as 17 is for tar. The temporary zip `notarize-darwin-app.sh` sends to Apple is not shipped and not checked. Archived repositories are skipped |
 | 20 | Vulnerability gate | A Makefile beside a `go.mod` (at the repository root or one directory down — a Wails project keeps both under `app/`) whose release target does not reach `govulncheck`. A release target is `package`, and any other target whose recipe notarizes (`notarize-darwin*.sh`, `notarytool`): slack-router releases through `release`, lite-rag through `dist-darwin`. It reaches `govulncheck` when it, or anything it depends on however indirectly, has a recipe line whose command is `govulncheck` or `$(GOVULNCHECK)` — after any `NAME=value` words setting its environment, and on any line of a continued recipe, so the per-platform loop counts; an `echo` naming it, the `go install` that fetches it and a call hidden behind another command (`cd app && govulncheck`) do not count. All 79 such Makefiles carry the gate since 2026-11-14, when the reading was compared with `make -n <target>` on every one and agreed; this is what makes a new repository, or a rewritten Makefile, carry it. It says the gate is wired, not that the tree is clean today — it does not run `govulncheck` — and it does not judge which platforms the gate scans. A library has no release target and is not reported. Archived repositories are skipped |
-| 22 | Build-path gate | A Makefile whose `verify-release` recipe does not call `verify-build-paths.py`, in a repository whose latest release is from 2026-12-31 or later, or that has none yet. A repository last released before that is counted on one line, not failed: it is converted at its next release. Read from the recipe alone, as in 15. Needs the GitHub listing for the dates. It says the gate is wired; what the archives hold is the gate's own to judge. Archived repositories are skipped |
+| 22 | Build-path gate | A Makefile whose `verify-release` recipe does not call `verify-build-paths.py`. Read from the recipe alone, as in 15. It says the gate is wired; what the archives hold is the gate's own to judge. Archived repositories are skipped |
 
 **Org-level checks (outside the series loop):**
 

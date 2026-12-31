@@ -1213,19 +1213,6 @@ for _t in t1 t2 t-npm t-swift; do
     || no "CONVENTIONS.md release template $_t could be extracted"
 done
 
-# Who must have it now: releases since the rule, and the never released.
-due() { if build_path_gate_due "$1" "$2"; then echo due; else echo later; fi; }
-is 'a release from before the rule waits for its next one' "$(due v1.0.0 2026-12-30T23:59:59Z)" later
-is 'a release at the moment of the rule is due'            "$(due v1.0.0 2026-12-31T00:00:00Z)" due
-is 'a later release is due'                                "$(due v1.0.1 2027-01-05T09:00:00Z)" due
-is 'a repository with no release is due'                   "$(due '' '')" due
-is 'a release whose date is missing waits, never accused'  "$(due v1.0.0 '')" later
-gh_repo_list() { printf 'alpha\tfalse\tv1.2.0\t2026-12-24T03:59:08Z\ngamma\tfalse\t\t\n'; }
-org_repos_loaded=0
-is 'the release date is read from the listing' "$(latest_release_date alpha)" '2026-12-24T03:59:08Z'
-is 'the tag is still read beside the date'     "$(latest_release alpha)" 'v1.2.0'
-is 'no release, no date'                       "$(latest_release_date gamma)" ''
-
 # ---- go_makefiles: where a repository builds Go --------------------------------
 _g="$TMP/gomk"; mkdir -p "$_g/root" "$_g/wails/app" "$_g/swift" "$_g/vendored/third_party" "$_g/lib"
 touch "$_g/root/go.mod" "$_g/root/Makefile"

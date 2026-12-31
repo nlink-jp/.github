@@ -138,7 +138,7 @@ listed() {
 # for the tap alone, about 40 s of the run, measured 2026-09-23 — and the
 # listing's latestRelease gave the same answer for every one of them.
 ORG_LIST_LIMIT=1000
-org_repos=""        # name<TAB>isArchived<TAB>latest release tag<TAB>its date, one per repo
+org_repos=""        # name<TAB>isArchived<TAB>latest release tag, one per repo
 org_repos_loaded=0
 org_repos_state=""  # "ok", or why the listing is unavailable
 archived_list=""    # names, one per line
@@ -149,8 +149,7 @@ released_list=""
 gh_repo_list() {
   command -v gh >/dev/null 2>&1 || return 127
   gh repo list nlink-jp --limit "$ORG_LIST_LIMIT" --json name,isArchived,latestRelease \
-    --jq '.[] | [.name, (.isArchived | tostring), (.latestRelease.tagName // ""),
-      (.latestRelease.publishedAt // "")] | @tsv'
+    --jq '.[] | [.name, (.isArchived | tostring), (.latestRelease.tagName // "")] | @tsv'
 }
 
 # load_org_repos — list once per run, and judge the listing. It is unusable
@@ -195,13 +194,6 @@ org_repos_ok() {
 latest_release() {
   load_org_repos
   printf '%s\n' "$org_repos" | awk -F'\t' -v n="$1" '$1 == n { print $3 }'
-}
-
-# latest_release_date NAME -> when that release was published (ISO 8601, UTC);
-# empty wherever latest_release is.
-latest_release_date() {
-  load_org_repos
-  printf '%s\n' "$org_repos" | awk -F'\t' -v n="$1" '$1 == n { print $4 }'
 }
 
 # --- archived repositories ---------------------------------------------------
@@ -601,13 +593,6 @@ app_zip_metadata() {
 # templates/verify-build-paths.py reads the finished archives; this check is
 # what makes a repository call it. It does not judge the compiler flags: the
 # archives are where a missing one shows, whatever the language.
-#
-# The repositories are converted at their next release, not all at once (the
-# operator's decision, 2026-12-31). So the release's date decides: one published
-# since the rule must have the gate, as must a repository that has not released
-# yet; an older release is counted, not failed. Nothing has to be listed or
-# removed as repositories are converted.
-BUILD_PATH_RULE_SINCE="2026-12-31T00:00:00Z"
 
 # missing_build_path_gate MAKEFILE — non-empty when the Makefile has a
 # verify-release target whose recipe does not call verify-build-paths.py, read
@@ -619,14 +604,6 @@ missing_build_path_gate() {
   body=$(recipe_lines "$f" verify-release | awk '!/^[ \t]*@?[ \t]*#/')
   case "$body" in *verify-build-paths.py*) return 0 ;; esac
   echo "verify-release does not call scripts/verify-build-paths.py on the release archives"
-}
-
-# build_path_gate_due LATEST_TAG PUBLISHED_AT — true when a repository must have
-# the gate now: it has no release yet, or its latest is not older than the rule.
-# Both dates are ISO 8601 in UTC, so they compare as text.
-build_path_gate_due() {
-  [ -n "$1" ] || return 0
-  [[ ! "$2" < "$BUILD_PATH_RULE_SINCE" ]]
 }
 
 # --- vulnerability gate --------------------------------------------------------
@@ -1855,11 +1832,9 @@ check_series() {
   done <<< "$series_submodules"
 
   # 22. A release names no path of the machine that built it (see
-  #     missing_build_path_gate above). Without the listing nobody can say which
-  #     repositories are due; that is reported once, as not checked.
+  #     missing_build_path_gate above).
   echo "    build paths:"
-  local later=0
-  while org_repos_ok && IFS= read -r subpath; do
+  while IFS= read -r subpath; do
     [ -n "$subpath" ] || continue
     subpath="${subpath#        }"
     name=$(basename "$subpath")
@@ -1867,17 +1842,12 @@ check_series() {
     for makefile in "$dir/$subpath/Makefile" "$dir/$subpath/app/Makefile"; do
       why=$(missing_build_path_gate "$makefile")
       [ -n "$why" ] || continue
-      if build_path_gate_due "$(latest_release "$name")" "$(latest_release_date "$name")"; then
-        echo "        $FAIL $name: $why"
-        echo "             copy .github/templates/verify-build-paths.py to scripts/, call it, and build"
-        echo "             without paths (CONVENTIONS.md §Build paths in release archives)"
-        errors=$((errors + 1))
-      else
-        later=$((later + 1))
-      fi
+      echo "        $FAIL $name: $why"
+      echo "             copy .github/templates/verify-build-paths.py to scripts/, call it, and build"
+      echo "             without paths (CONVENTIONS.md §Build paths in release archives)"
+      errors=$((errors + 1))
     done
   done <<< "$series_submodules"
-  [ "$later" -eq 0 ] || echo "        $later released before the rule — each gets the gate in its next release"
 
   # 20. A Go release is built past govulncheck (see ungated_release_targets above).
   echo "    vulnerability gate:"
