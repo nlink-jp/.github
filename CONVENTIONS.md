@@ -512,15 +512,15 @@ DIST_DIR := dist
 
 build:
 	@mkdir -p $(DIST_DIR)
-	go build $(LDFLAGS) -o $(DIST_DIR)/$(BINARY) .
+	go build -trimpath $(LDFLAGS) -o $(DIST_DIR)/$(BINARY) .
 
 build-all:
 	@mkdir -p $(DIST_DIR)
-	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-linux-amd64   .
-	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-linux-arm64   .
+	CGO_ENABLED=0 GOOS=linux   GOARCH=amd64 go build -trimpath $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-linux-amd64   .
+	CGO_ENABLED=0 GOOS=linux   GOARCH=arm64 go build -trimpath $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-linux-arm64   .
 	# darwin is arm64-only (no amd64, no universal — see §Release Archive Standard)
-	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-darwin-arm64  .
-	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-windows-amd64.exe .
+	CGO_ENABLED=0 GOOS=darwin  GOARCH=arm64 go build -trimpath $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-darwin-arm64  .
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath $(LDFLAGS) -o $(DIST_DIR)/$(BINARY)-windows-amd64.exe .
 
 test:
 	go test ./...
@@ -1355,14 +1355,14 @@ PLATFORMS := darwin/arm64 linux/amd64 linux/arm64 windows/amd64
 
 build:
 	@mkdir -p dist
-	go build $(GOFLAGS) -o dist/$(BINARY) .
+	go build -trimpath $(GOFLAGS) -o dist/$(BINARY) .
 	@scripts/codesign-darwin.sh dist/$(BINARY) "$(CODESIGN_IDENTITY)"
 
 build-all:
 	@mkdir -p dist
 	@for p in $(PLATFORMS); do os=$${p%/*}; arch=$${p#*/}; \
 		ext=""; [ "$$os" = windows ] && ext=".exe"; \
-		GOOS=$$os GOARCH=$$arch go build $(GOFLAGS) -o dist/$(BINARY)-$$os-$$arch$$ext . ; \
+		GOOS=$$os GOARCH=$$arch go build -trimpath $(GOFLAGS) -o dist/$(BINARY)-$$os-$$arch$$ext . ; \
 	done
 	@scripts/codesign-darwin.sh dist/$(BINARY)-darwin-arm64 "$(CODESIGN_IDENTITY)" "$(BINARY)"
 
@@ -1441,7 +1441,8 @@ verify-release:
 		if [ "$$got" != "$$want" ]; then \
 			echo "verify-release: FAIL — $$f holds $$got; expected $$want"; exit 1; fi; \
 	done
-	@echo "verify-release: OK ($(VERSION), notarized, unpacks, runs, reports its version, clean linux archives)"
+	@scripts/verify-build-paths.py dist "$(VERSION)"
+	@echo "verify-release: OK ($(VERSION), notarized, unpacks, runs, reports its version, clean linux archives, no build paths)"
 ```
 
 **`package` depends on `vuln`.** A Go release is built past `govulncheck`: the
@@ -1492,13 +1493,13 @@ Two scripts in `.github/scripts/` exist for this recipe.
 form deterministically: it takes the zip path and the in-zip binary path from
 the matched block and refuses to touch a Makefile whose block does not match
 exactly once, so a gate is never rewritten on a guess.
-`exercise-release-gate.sh <repo>` drives one repo's gate through thirteen states
+`exercise-release-gate.sh <repo>` drives one repo's gate through fourteen states
 with a stand-in shell script as the packaged binary, so it needs no build: no
 marker, **correct**, a build from another tag, a zip that does not unpack, a
 binary that does not run, and a marker older than its zip; then, for the last
 Linux archive, `._` members, xattr pax headers, both, an extra entry, a missing
 entry, no archive, and — **must pass** — clean headers with the xattr keywords
-in the files' text. The zip, the archive names and their contents are all
+in the files' text; and last a binary that names this machine's home directory. The zip, the archive names and their contents are all
 read from the gate's own refusals, and every Linux fixture is read back with
 Python's `tarfile` (which does not fold `._` members) before the gate sees it.
 It refuses to run over a non-empty `dist/` and removes only what it created.
@@ -1536,12 +1537,13 @@ state and the five failing ones (no marker, marker older than the zip,
 a zip that does not unpack, a binary that does not run, a build from
 another tag).
 
-Copy the two scripts verbatim from `nlink-jp/.github/templates/`:
+Copy the three scripts verbatim from `nlink-jp/.github/templates/`:
 
 ```sh
 cp ~/works/nlink-jp/.github/templates/codesign-darwin.sh scripts/
 cp ~/works/nlink-jp/.github/templates/notarize-darwin.sh scripts/
-chmod +x scripts/codesign-darwin.sh scripts/notarize-darwin.sh
+cp ~/works/nlink-jp/.github/templates/verify-build-paths.py scripts/
+chmod +x scripts/codesign-darwin.sh scripts/notarize-darwin.sh scripts/verify-build-paths.py
 ```
 
 ### What does NOT go in the repo
@@ -1625,6 +1627,42 @@ zip users download, on two things that passed every other gate while wrong:
 `.github/scripts/exercise-app-zip-gate.sh [zip...]` drives the script through
 its passing and refusing states and over real zips (`fail:<zip>` expects a
 refusal).
+
+### Build paths in release archives
+
+**A release archive names no path of the machine that built it.** Compilers
+write the absolute path of every source file into the binary, which publishes
+the builder's account name and directory layout. The current releases of 90 of
+99 tools carried them when they were first looked for (2026-12-24): check 11
+reads tracked files, and nothing read the archives.
+
+| Built with | What removes the paths | Measured |
+|---|---|---|
+| Go, cgo included | `go build -trimpath` (`wails build -trimpath`) | scat, active-lens and nagent: none left |
+| Swift | `strip -S` on the executable, after it is copied into the bundle and **before** it is signed | the 19 released apps: none left |
+| C / C++ linked into a Go binary | `-ffile-prefix-map=$(HOME)=~` in `CMAKE_C_FLAGS` and `CMAKE_CXX_FLAGS`; `-trimpath` does not reach a library cmake built | ggml's base library: 15 to none |
+| arduino-cli firmware | the same flag in `compiler.c.extra_flags` and `compiler.cpp.extra_flags` | m5-system-panel's firmware: 3 to none |
+| Rust (Tauri) | `RUSTFLAGS=--remap-path-prefix=$(HOME)=~` | not measured — no active repository builds with it |
+
+- **An existing cmake build tree keeps its old flags.** image-forge and
+  voice-scribe configure once and reuse the tree; adding the flag to the
+  Makefile changes nothing until the tree is configured and built afresh.
+- **A GUI that bundles a CLI ships the CLI's paths too.** Release the CLI first.
+- **`strip -S` takes the line numbers out of crash reports.** Where they are
+  needed, run `dsymutil` on the executable before stripping it and keep the
+  `.dSYM` on the build machine; it holds the paths, so it is never published.
+
+`make verify-release` calls `scripts/verify-build-paths.py <dist> <version>` —
+the vendored copy of `templates/verify-build-paths.py` — which reads every file
+in every zip and `tar.gz` of that version and refuses one that names this
+account's home. It reads the archives rather than the flags, so it holds
+whatever the language and whichever dependency brought the path. A prebuilt
+library's own builder (`/Users/runner/…`) is not refused.
+
+**Existing repositories are converted at their next release**, not re-released
+for this: add the flag, the script and the call before tagging. `check-org.sh`
+(check 22) fails a repository whose latest release is from 2026-12-31 or later,
+or that has not released yet, without the call; older ones it only counts.
 
 ### Why no stapling for CLI binaries
 
@@ -1724,7 +1762,7 @@ CODESIGN_SCRIPT := ../scripts/codesign-darwin-app.sh
 NOTARIZE_SCRIPT := ../scripts/notarize-darwin-app.sh
 
 build:
-        wails build -ldflags "$(LDFLAGS)"
+        wails build -trimpath -ldflags "$(LDFLAGS)"
         @$(CODESIGN_SCRIPT) build/bin/$(APP).app "$(CODESIGN_IDENTITY)" "$(ENTITLEMENTS)"
         mkdir -p dist
         rm -rf dist/$(APP).app
@@ -1748,7 +1786,8 @@ verify-release:
         @xcrun stapler validate dist/$(APP).app
         @test -f "dist/$(APP)-$(VERSION)-darwin-arm64.zip" || { \
                 echo "verify-release: FAIL — release zip missing"; exit 1; }
-        @scripts/verify-app-zip.sh "dist/$(APP)-$(VERSION)-darwin-arm64.zip"
+        @../scripts/verify-app-zip.sh "dist/$(APP)-$(VERSION)-darwin-arm64.zip"
+        @../scripts/verify-build-paths.py dist "$(VERSION)"
         @echo "verify-release: OK ($(VERSION) — marker present, ticket stapled)"
 ```
 
@@ -1821,6 +1860,7 @@ verify-release:
         @test -f "dist/$(APP)-v$(VERSION)-darwin-arm64.zip" || { \
                 echo "verify-release: FAIL — release zip missing"; exit 1; }
         @scripts/verify-app-zip.sh "dist/$(APP)-v$(VERSION)-darwin-arm64.zip"
+        @scripts/verify-build-paths.py dist "v$(VERSION)"
         @echo "verify-release: OK (v$(VERSION) — marker present, ticket stapled)"
 ```
 
@@ -1897,6 +1937,8 @@ build-app: build
         @mkdir -p $(APP_BUNDLE)/Contents/MacOS
         @mkdir -p $(APP_BUNDLE)/Contents/Resources
         @cp $(BUILD_DIR)/$(APP_NAME) $(APP_BUNDLE)/Contents/MacOS/
+        @# The debug records name every source by absolute path; before signing.
+        @strip -S $(APP_BUNDLE)/Contents/MacOS/$(APP_NAME)
         @sed 's/$${VERSION}/$(VERSION)/g; s/$${BUNDLE_ID}/$(BUNDLE_ID)/g; \
               s/$${APP_NAME}/$(APP_NAME)/g' Info.plist > $(APP_BUNDLE)/Contents/Info.plist
         @cp icon.icns $(APP_BUNDLE)/Contents/Resources/icon.icns
@@ -1916,6 +1958,7 @@ verify-release:
         @test -f "$(DIST_DIR)/$(NAME)-$(VERSION)-darwin-arm64.zip" || { \
                 echo "verify-release: FAIL — release zip missing"; exit 1; }
         @scripts/verify-app-zip.sh "$(DIST_DIR)/$(NAME)-$(VERSION)-darwin-arm64.zip"
+        @scripts/verify-build-paths.py $(DIST_DIR) "$(VERSION)"
         @echo "verify-release: OK ($(VERSION) — marker present, ticket stapled)"
 ```
 
@@ -1950,7 +1993,8 @@ the same minimal sequence regardless of framework:
    cp ~/works/nlink-jp/.github/templates/codesign-darwin-app.sh scripts/
    cp ~/works/nlink-jp/.github/templates/notarize-darwin-app.sh  scripts/
    cp ~/works/nlink-jp/.github/templates/verify-app-zip.sh       scripts/
-   chmod +x scripts/codesign-darwin-app.sh scripts/notarize-darwin-app.sh scripts/verify-app-zip.sh
+   cp ~/works/nlink-jp/.github/templates/verify-build-paths.py   scripts/
+   chmod +x scripts/codesign-darwin-app.sh scripts/notarize-darwin-app.sh scripts/verify-app-zip.sh scripts/verify-build-paths.py
    # WebKit-based frameworks only:
    cp ~/works/nlink-jp/.github/templates/entitlements-wails.plist scripts/entitlements.plist
    ```
@@ -2211,6 +2255,9 @@ matches **the account name of the machine running it**, not a list of
 `/Users/tester`, `/Users/yourname` and `/home/u`, and a check that flags those
 is a check nobody reads. The trade is stated plainly — a username belonging to
 someone else's machine is not detected.
+
+Release archives are not tracked files, and leak the same thing through the
+compiler: see [§Build paths in release archives](#build-paths-in-release-archives).
 
 ### README status prose
 
@@ -2564,6 +2611,10 @@ Before tagging a release, verify every item:
 - [ ] Release archives follow §Release Archive Standard: name
       `<name>-v<version>-<os>-<arch>.<ext>`, canonical in-archive binary,
       darwin is **arm64-only** zip (no darwin-amd64, no `.dmg`).
+- [ ] `verify-release` calls `scripts/verify-build-paths.py`, and the build
+      keeps this machine's paths out (§Build paths in release archives). A
+      repository last released before 2026-12-31 does not have this yet: add
+      it before tagging — once tagged, a refusal costs the version
 - [ ] Skill repos instead ship one `dist/<skill>-vX.Y.Z.zip`: unzip it and
       verify the zip root is the skill folder with `SKILL.md` directly
       inside (ADR-004). Code signing, notarization, and the per-platform
@@ -2694,7 +2745,7 @@ have.
 | 7 | Secret scanning | Tracked files containing likely secrets (service accounts, tokens, API keys) |
 | 8 | go.mod local replace | `replace` directives with local filesystem paths (leaks username/directory structure) |
 | 9 | HTTPS URLs | `.gitmodules` using SSH instead of HTTPS |
-| 10 | Vendored release-tooling assets | A repo's vendored `scripts/gen-brew.sh` (or the formula/cask template, `release-brew.mk`, `notarize-darwin-app.sh`, `notarize-darwin.sh` — the latter two also under `build-tools/` — or `verify-app-zip.sh`) drifted from `.github/templates/` (see §Homebrew Tap Distribution and §Code Signing → Verifying a release) |
+| 10 | Vendored release-tooling assets | A repo's vendored `scripts/gen-brew.sh` (or the formula/cask template, `release-brew.mk`, `notarize-darwin-app.sh`, `notarize-darwin.sh` — the latter two also under `build-tools/` — `verify-app-zip.sh`, or `verify-build-paths.py`) drifted from `.github/templates/` (see §Homebrew Tap Distribution and §Code Signing → Verifying a release) |
 | 10b | Vendored skill validator | A skill repo's `tests/validate-skill.sh` drifted from `.github/templates/validate-skill.sh` (ADR-006 — edit the canonical, re-vendor into every skill repo) |
 | 11 | Submodule pointers | Recorded commit differs from `origin/main` of submodule |
 | 12 | Release archive naming *(planned)* | Latest release assets match `<name>-v<version>-<os>-<arch>.<ext>`; darwin is zip & arm64-only (no darwin-amd64, no `.dmg`/`.tar.gz` for darwin) |
@@ -2706,6 +2757,7 @@ have.
 | 18 | App zip gate | A Makefile that builds an `.app` (it runs `stapler validate`) whose `verify-release` recipe does not call `verify-app-zip.sh` on the release zip, or that has no `verify-release` at all. All 19 GUI repositories were given the call on 2026-09-27; this is what makes a new GUI carry it — m5-system-panel shipped iconless as a new repository, which a sweep of existing ones cannot reach. Read from the recipe alone, as in 15. Archived repositories are skipped |
 | 19 | App zip metadata | A non-comment line of an `.app`-building Makefile that zips with `ditto` (`-c` and `-k`) without both `--norsrc` and `--noextattr`: the zip then carries `._` entries that break the bundle's seal under a plain `unzip` (18 of 19 GUI releases did; converted 2026-09-27). The producing-side counterpart of 18, as 17 is for tar. The temporary zip `notarize-darwin-app.sh` sends to Apple is not shipped and not checked. Archived repositories are skipped |
 | 20 | Vulnerability gate | A Makefile beside a `go.mod` (at the repository root or one directory down — a Wails project keeps both under `app/`) whose release target does not reach `govulncheck`. A release target is `package`, and any other target whose recipe notarizes (`notarize-darwin*.sh`, `notarytool`): slack-router releases through `release`, lite-rag through `dist-darwin`. It reaches `govulncheck` when it, or anything it depends on however indirectly, has a recipe line whose command is `govulncheck` or `$(GOVULNCHECK)` — after any `NAME=value` words setting its environment, and on any line of a continued recipe, so the per-platform loop counts; an `echo` naming it, the `go install` that fetches it and a call hidden behind another command (`cd app && govulncheck`) do not count. All 79 such Makefiles carry the gate since 2026-11-14, when the reading was compared with `make -n <target>` on every one and agreed; this is what makes a new repository, or a rewritten Makefile, carry it. It says the gate is wired, not that the tree is clean today — it does not run `govulncheck` — and it does not judge which platforms the gate scans. A library has no release target and is not reported. Archived repositories are skipped |
+| 22 | Build-path gate | A Makefile whose `verify-release` recipe does not call `verify-build-paths.py`, in a repository whose latest release is from 2026-12-31 or later, or that has none yet. A repository last released before that is counted on one line, not failed: it is converted at its next release. Read from the recipe alone, as in 15. Needs the GitHub listing for the dates. It says the gate is wired; what the archives hold is the gate's own to judge. Archived repositories are skipped |
 
 **Org-level checks (outside the series loop):**
 

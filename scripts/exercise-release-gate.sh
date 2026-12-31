@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exercise-release-gate.sh REPO — drive one repo's `make verify-release`
-# through thirteen states and print one line per state. Exits 1 if any line is BAD.
+# through fourteen states and print one line per state. Exits 1 if any line is BAD.
 #
 # No build: the packaged binary is a stand-in shell script that prints a version
 # string, which is all the gate reads. Nothing is guessed: the gate's own first
@@ -37,6 +37,10 @@
 #                        as headers and refuses it; slack-router's bundled
 #                        CHANGELOG.md stopped its release that way
 # A gate with no Linux block reports rows 7-13 as n/a.
+#
+# Build paths:
+#  14 build path         the packaged binary names this machine's home directory.
+#                        n/a while verify-release has no verify-build-paths.py call
 #
 # Each Linux fixture is read back with Python's tarfile, which does not fold
 # AppleDouble members, before the gate sees it: a row cannot pass on a fixture
@@ -289,6 +293,22 @@ else
     run "13-keyword-in-file" ok
   fi
   mklinux "$last" clean
+fi
+
+# 14. a binary that carries the builder's paths. The marker is fresh and the
+# binary runs, so only the build-path gate can refuse it.
+if grep -q 'verify-build-paths\.py' Makefile; then
+  rm -f "$top/$zip" "$top/$marker"
+  mkstandin "$version" 755
+  printf '# %s/src/main.go\n' "$HOME" >> "$stage/$inzip"
+  mkzip
+  fresh_marker
+  o=$(make verify-release 2>&1); r=$?
+  if [ "$r" -eq 0 ]; then say BAD "14-build-path" "ACCEPTED (rc=0)"
+  elif [[ "$o" == *'names the machine that built it'* ]]; then say ok "14-build-path" "refused: names the machine that built it"
+  else say BAD "14-build-path" "refused for another reason: $(printf '%s' "$o" | grep -m1 FAIL)"; fi
+else
+  say n/a "14-build-path" "verify-release does not call verify-build-paths.py"
 fi
 
 exit "$bad"

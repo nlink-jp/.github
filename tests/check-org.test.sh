@@ -1178,6 +1178,52 @@ grep -q '^package:' "$TMP/template-wails.mk" \
   && is 'the CONVENTIONS.md Wails template is gated' "$(ungated_release_targets "$TMP/template-wails.mk")" '' \
   || no 'the CONVENTIONS.md Wails template could be extracted'
 
+# ---- missing_build_path_gate: a release names no path of its builder ----------
+# path_gate LABEL reported|silent MAKEFILE-BODY
+path_gate() {
+  printf '%s\n' "$3" > "$TMP/paths.mk"
+  _got=silent; [ -n "$(missing_build_path_gate "$TMP/paths.mk")" ] && _got=reported
+  is "$1" "$_got" "$2"
+}
+path_gate 'a verify-release that calls the build-path gate is silent' silent 'verify-release:
+	@test -f dist/x.zip
+	@scripts/verify-build-paths.py dist "$(VERSION)"'
+path_gate 'a verify-release without the call is reported' reported 'verify-release:
+	@test -f dist/x.zip'
+path_gate 'a call in another target is not the gate' reported 'verify-release:
+	@test -f dist/x.zip
+paths:
+	@scripts/verify-build-paths.py dist "$(VERSION)"'
+path_gate 'a commented-out call is not the gate' reported 'verify-release:
+	@test -f dist/x.zip
+	@# scripts/verify-build-paths.py dist "$(VERSION)"
+	# scripts/verify-build-paths.py dist "$(VERSION)"'
+path_gate 'a Makefile that releases no archive is silent' silent 'test:
+	go test ./...'
+is 'a missing Makefile has no build-path finding' "$(missing_build_path_gate "$TMP/absent.mk")" ''
+cp "$TMP/template-cli.mk" "$TMP/t1.mk"; cp "$TMP/template-wails.mk" "$TMP/t2.mk"
+for _p in 'npm run tauri build' 'swift build -c release'; do
+  awk -v p="$_p" '/^```makefile$/{buf=""; on=1; next} on && /^```$/{if (index(buf, p)) {printf "%s", buf; exit} on=0; next} on{buf=buf $0 "\n"}' \
+    "$HERE/../CONVENTIONS.md" | sed -E 's/^ {8}/	/' > "$TMP/t-${_p%% *}.mk"
+done
+for _t in t1 t2 t-npm t-swift; do
+  grep -q '^verify-release:' "$TMP/$_t.mk" && is "CONVENTIONS.md release template $_t calls the build-path gate" "$(missing_build_path_gate "$TMP/$_t.mk")" '' \
+    || no "CONVENTIONS.md release template $_t could be extracted"
+done
+
+# Who must have it now: releases since the rule, and the never released.
+due() { if build_path_gate_due "$1" "$2"; then echo due; else echo later; fi; }
+is 'a release from before the rule waits for its next one' "$(due v1.0.0 2026-12-30T23:59:59Z)" later
+is 'a release at the moment of the rule is due'            "$(due v1.0.0 2026-12-31T00:00:00Z)" due
+is 'a later release is due'                                "$(due v1.0.1 2027-01-05T09:00:00Z)" due
+is 'a repository with no release is due'                   "$(due '' '')" due
+is 'a release whose date is missing waits, never accused'  "$(due v1.0.0 '')" later
+gh_repo_list() { printf 'alpha\tfalse\tv1.2.0\t2026-12-24T03:59:08Z\ngamma\tfalse\t\t\n'; }
+org_repos_loaded=0
+is 'the release date is read from the listing' "$(latest_release_date alpha)" '2026-12-24T03:59:08Z'
+is 'the tag is still read beside the date'     "$(latest_release alpha)" 'v1.2.0'
+is 'no release, no date'                       "$(latest_release_date gamma)" ''
+
 # ---- go_makefiles: where a repository builds Go --------------------------------
 _g="$TMP/gomk"; mkdir -p "$_g/root" "$_g/wails/app" "$_g/swift" "$_g/vendored/third_party" "$_g/lib"
 touch "$_g/root/go.mod" "$_g/root/Makefile"
