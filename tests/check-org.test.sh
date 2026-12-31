@@ -987,8 +987,10 @@ _mread=$'a-series/x\na-series/gone\na-series/relay'
 is 'a name that no longer spells the handshake is reported' \
   "$(mcp_stale_names $'a-series/x/scripts/e2e.sh:1:"initialize"\na-series/relay/t.go:345:\t\tif out.method == "server/discover" {' "$_mread" | paste -sd'|' -)" \
   'a-series/gone/scripts/e2e.sh|a-series/relay/u.go: if x == "initialize" {'
+# sed -n 1p, not head -1: head leaves after one line, and the names printed after
+# it then fail with "write error: Broken pipe" wherever SIGPIPE is ignored.
 is 'a path that only ends in a named path does not keep the name' \
-  "$(mcp_stale_names 'b/a-series/x/scripts/e2e.sh:1:"initialize"' "$_mread" | head -1)" 'a-series/x/scripts/e2e.sh'
+  "$(mcp_stale_names 'b/a-series/x/scripts/e2e.sh:1:"initialize"' "$_mread" | sed -n 1p)" 'a-series/x/scripts/e2e.sh'
 is 'a name in a repository that was not read is not judged' \
   "$(mcp_stale_names 'a-series/x/scripts/e2e.sh:1:"initialize"' 'a-series/x' | paste -sd'|' -)" ''
 is 'a repository whose name only begins like the named one does not count as read' \

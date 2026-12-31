@@ -189,7 +189,9 @@ mklinux() {
   [ "$shape" = "$expect" ] || { say BAD "fixture" "the $mode fixture reads $shape, not $expect — its row would prove nothing"; return 1; }
   # The mention row proves something only if the keywords really are in the
   # decompressed stream — that is exactly where a stream grep finds them.
-  if [ "$mode" = mention ] && ! gzip -dc "$top/$path" | grep -qa -e 'LIBARCHIVE.xattr' -e 'SCHILY.xattr'; then
+  # grep -c, not -q: -q leaves at the first match, and under pipefail gzip's
+  # SIGPIPE then reads as "not found" (measured: always, from 64 KiB up).
+  if [ "$mode" = mention ] && ! gzip -dc "$top/$path" | grep -ca -e 'LIBARCHIVE.xattr' -e 'SCHILY.xattr' >/dev/null; then
     say BAD "fixture" "the mention fixture does not carry the keywords — its row would prove nothing"; return 1
   fi
 }
@@ -269,7 +271,7 @@ lrow() { # lrow LABEL MODE REASON
   line=$(printf '%s\n' "$o" | grep -m1 'FAIL — ')
   if [ "$r" -eq 0 ]; then
     say BAD "$label" "ACCEPTED (rc=0)"
-  elif printf '%s' "$line" | grep -qF -- "$last" && printf '%s' "$line" | grep -qF -- "$reason"; then
+  elif [[ "$line" == *"$last"* && "$line" == *"$reason"* ]]; then
     say ok "$label" "refused: ${line#*FAIL — }"
   else
     say BAD "$label" "refused for another reason: ${line#*FAIL — }"
