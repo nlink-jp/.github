@@ -1202,6 +1202,45 @@ check_tap() {
   fi
 }
 
+# --- published binaries ----------------------------------------------------------
+# The vulnerability gate (check 20) judges a tree with the Go installed today. A
+# release built with an older Go keeps that Go's advisories, and nothing here saw
+# it: 53 tools were in that state on 2026-12-31 while every check was green.
+# scripts/published-vulns.py reads the release assets themselves.
+
+# check_published SCANNER [ARG...] — a finding with a fix fails: the fix reaches
+# nobody until the tool is released again. One without a fix is reported. What
+# was not examined, or a scanner that ended early, leaves the run INCOMPLETE.
+check_published() {
+  local out rc=0 word rest bad=0 unread=0 count=""
+  out=$("$@" 2>&1) || rc=$?
+  survived "$rc" "scanning the published binaries"
+  while read -r word rest; do
+    case "$word" in
+      FAIL) echo "    $FAIL $rest"; bad=1 ;;
+      NOTE) echo "    $WARN $rest" ;;
+      SKIP) echo "    $WARN $rest — NOT checked"; unread=1 ;;
+      OK) count="$rest" ;;
+      "") ;;
+      *) echo "    $WARN $word $rest" ;;
+    esac
+  done <<< "$out"
+  if [ "$rc" -ne 0 ] || { [ -z "$count" ] && [ "$unread" -eq 0 ]; }; then
+    echo "    $WARN published binaries: the scan ended early (status $rc) — NOT checked"
+    unread=1
+  fi
+  if [ "$bad" -eq 1 ]; then
+    echo "         release these again, built with the fixed Go or module (CONVENTIONS.md §Release Checklist)"
+    errors=$((errors + 1))
+  fi
+  if [ "$unread" -eq 1 ]; then
+    skipped=$((skipped + 1))
+  elif [ "$bad" -eq 0 ]; then
+    set -- $count
+    echo "    $PASS published binaries: $1 Go binaries in $2 archives of $3 repositories, no known vulnerability with a fix"
+  fi
+}
+
 # --- Makefile build-output resolution ---------------------------------------
 # The convention is that `make build` writes into dist/. What matters is the
 # resolved *value* of the output path, not the variable name used to spell it:
@@ -2201,6 +2240,12 @@ else
     errors=$((errors + 1))
   fi
 fi
+echo ""
+
+# Published binaries: what users download, against today's advisories.
+begin_section "published binaries"
+echo "==> published binaries (latest releases, govulncheck -mode=binary)"
+check_published "$SCRIPT_DIR/published-vulns.py" "$DEST"
 echo ""
 
 # TOML decoding (organization ADR-026): no module requires a third-party TOML
