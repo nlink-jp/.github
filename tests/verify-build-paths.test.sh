@@ -13,6 +13,7 @@ fail=0
 ok() { printf 'ok   - %s\n' "$1"; pass=$((pass + 1)); }
 no() { printf 'FAIL - %s\n        %s\n' "$1" "$2"; fail=$((fail + 1)); }
 
+OWNER=(--uid 0 --gid 0 --uname root --gname root)
 # archive DIST NAME CONTENT — one release archive whose binary holds CONTENT
 # between NUL bytes, as a compiler leaves it.
 archive() {
@@ -21,7 +22,7 @@ archive() {
   printf 'x\0%s\0y' "$3" > "$s/T.app/Contents/tool"
   case "$2" in
     *.zip) ( cd "$s" && zip -q -r "$1/$2" T.app ) ;;
-    *)     ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$1/$2" T.app ) ;;
+    *)     ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs "${OWNER[@]}" -czf "$1/$2" T.app ) ;;
   esac
 }
 # accepts / refuses LABEL DIST VERSION [REASON]
@@ -67,6 +68,14 @@ mkdir -p "$TMP/i"; printf 'not a zip' > "$TMP/i/t-v1.0.0-darwin-arm64.zip"
 refuses 'an unreadable zip is a refusal' "$TMP/i" v1.0.0 'cannot read'
 mkdir -p "$TMP/j"; head -c 80 "$TMP/a/t-v1.0.0-linux-amd64.tar.gz" > "$TMP/j/t-v1.0.0-linux-amd64.tar.gz"
 refuses 'a truncated tar.gz is a refusal' "$TMP/j" v1.0.0 'cannot read'
+
+# A tar.gz names its builder in the owner fields as well.
+OWNER=(--uid 0 --gid 0 --uname "$me" --gname root)
+archive "$TMP/k" t-v1.0.0-linux-amd64.tar.gz 'main.go'
+refuses 'an owner name beside uid 0 is refused' "$TMP/k" v1.0.0 "$me"
+OWNER=(--uname root --gname root)
+archive "$TMP/l" t-v1.0.0-linux-amd64.tar.gz 'main.go'
+refuses 'a numeric owner behind root is refused' "$TMP/l" v1.0.0 'records the builder as owner'
 
 # HOME=/ (or unset) must not turn every path into a leak, nor switch the check off.
 o=$(cd "$TMP" && HOME=/ python3 "$GATE" "$TMP/a" v1.0.0 2>&1) && ok 'HOME=/ does not refuse every path' || no 'HOME=/ does not refuse every path' "$o"

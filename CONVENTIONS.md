@@ -1381,7 +1381,8 @@ vuln:
 # Archive: <name>-v<version>-<os>-<arch>.<ext>  (darwin/windows = zip, linux = tar.gz)
 # The in-archive binary is the canonical <name>; README.md + LICENSE are bundled.
 # linux tar needs both settings: COPYFILE_DISABLE=1 stops ._ AppleDouble members,
-# --no-xattrs stops extended attributes written as pax headers.
+# --no-xattrs stops extended attributes written as pax headers. Without the
+# owner options tar records the account that runs it in every member.
 package: vuln build-all
 	@cd dist && for p in $(PLATFORMS); do os=$${p%/*}; arch=$${p#*/}; \
 		ext=""; [ "$$os" = windows ] && ext=".exe"; \
@@ -1389,7 +1390,7 @@ package: vuln build-all
 		cp "$(BINARY)-$$os-$$arch$$ext" "$$stage/$(BINARY)$$ext"; \
 		cp ../README.md ../LICENSE $$stage/; \
 		base="$(BINARY)-$(VERSION)-$$os-$$arch"; \
-		if [ "$$os" = linux ]; then ( cd $$stage && COPYFILE_DISABLE=1 tar --no-xattrs -czf "../$$base.tar.gz" * ); \
+		if [ "$$os" = linux ]; then ( cd $$stage && COPYFILE_DISABLE=1 tar --no-xattrs --uid 0 --gid 0 --uname root --gname root -czf "../$$base.tar.gz" * ); \
 		else ( cd $$stage && zip -q "../$$base.zip" * ); fi; \
 		rm -rf $$stage; \
 	done
@@ -1642,6 +1643,7 @@ reads tracked files, and nothing read the archives.
 | Swift | `strip -S` on the executable, after it is copied into the bundle and **before** it is signed | the 19 released apps: none left |
 | C / C++ linked into a Go binary | `-ffile-prefix-map=$(HOME)=~` in `CMAKE_C_FLAGS`, `CMAKE_CXX_FLAGS`, `CMAKE_OBJC_FLAGS` and `CMAKE_OBJCXX_FLAGS` — the Metal backends are Objective-C, which the first two do not reach; `-trimpath` does not reach a library cmake built | image-forge and voice-scribe, whole binary: none left |
 | arduino-cli firmware | the same flag in `compiler.c.extra_flags` and `compiler.cpp.extra_flags` | m5-system-panel's firmware: 3 to none |
+| Linux `tar.gz` | `tar --uid 0 --gid 0 --uname root --gname root`: tar records the account that runs it as every member's owner | the 64 repositories that write one, 2026-12-31 |
 | Rust (Tauri) | `RUSTFLAGS=--remap-path-prefix=$(HOME)=~` | not measured — no active repository builds with it |
 
 - **An existing cmake build tree keeps its old flags.** Adding the flag to the
@@ -1656,7 +1658,7 @@ reads tracked files, and nothing read the archives.
 `make verify-release` calls `scripts/verify-build-paths.py <dist> <version>` —
 the vendored copy of `templates/verify-build-paths.py` — which reads every file
 in every zip and `tar.gz` of that version and refuses one that names this
-account's home. It reads the archives rather than the flags, so it holds
+account's home, and any `tar.gz` member not owned by root. It reads the archives rather than the flags, so it holds
 whatever the language and whichever dependency brought the path. A prebuilt
 library's own builder (`/Users/runner/…`) is not refused.
 
@@ -2753,7 +2755,7 @@ have.
 | 16 | Bundled CLI | A GUI that copies a sibling CLI into its bundle must pin it (`CLI_VERSION`), and the pin must equal the CLI's latest release. A release build resolves the bundled copy first, so a CLI fix reaches that GUI's users only through a GUI release — this is what catches the follow-up being forgotten. The pin's presence is checked offline; comparing it needs the GitHub listing |
 | 15 | Release gate form | A `verify-release` recipe that chains unzip / `--version` / `spctl` into one statement ending in `|| true`, so a zip that does not unpack exits 0 and the release uploads it. All 59 repositories carrying it were converted on 2026-09-21; this catches a hand-edited or pasted copy. Read from the `verify-release` recipe alone (its tab-indented lines and their continuations): an `exit $$rc` in another target does not count as closing it — web-fetch's `e2e` target has one, and its open gate passed while the whole Makefile was read. GUI (`.app`) gates are a different recipe and are not reported |
 | 14 | Document references | A relative markdown link, in a tracked `.md`/`.toml`, pointing at a path that does not exist — resolved from the linking document's own directory — or a tracked document that could not be read, so a document left unread is never taken as one without links. Code spans, external schemes, absolute paths, anchors and vendored copies are exempt. Every document is read however many a repository has (lib-series/toml tracks 758) and whatever bytes it holds (toml-test's invalid-encoding cases are not UTF-8) |
-| 17 | Linux archive metadata | A Makefile line that creates a tar archive without both `COPYFILE_DISABLE=1` (stops `._` AppleDouble members) and `--no-xattrs` (stops xattr pax headers), or a Makefile that creates one while its `verify-release` never lists with `--options 'tar:!mac-ext'` — a plain macOS listing folds `._` members away, so a `._` check over it cannot fire — or never reads the archives' pax headers (`pax_headers`, Python's `tarfile`): a grep of the decompressed stream also matches a bundled file that names the keywords. All 61 repositories archiving Linux builds were converted on 2026-09-23; this catches a pasted copy. Archived repositories are skipped |
+| 17 | Linux archive metadata | A Makefile line that creates a tar archive without both `COPYFILE_DISABLE=1` (stops `._` AppleDouble members) and `--no-xattrs` (stops xattr pax headers), or without `--uid 0 --gid 0 --uname root --gname root` (tar records the builder's account otherwise), or a Makefile that creates one while its `verify-release` never lists with `--options 'tar:!mac-ext'` — a plain macOS listing folds `._` members away, so a `._` check over it cannot fire — or never reads the archives' pax headers (`pax_headers`, Python's `tarfile`): a grep of the decompressed stream also matches a bundled file that names the keywords. All 61 repositories archiving Linux builds were converted on 2026-09-23; this catches a pasted copy. Archived repositories are skipped |
 | 18 | App zip gate | A Makefile that builds an `.app` (it runs `stapler validate`) whose `verify-release` recipe does not call `verify-app-zip.sh` on the release zip, or that has no `verify-release` at all. All 19 GUI repositories were given the call on 2026-09-27; this is what makes a new GUI carry it — m5-system-panel shipped iconless as a new repository, which a sweep of existing ones cannot reach. Read from the recipe alone, as in 15. Archived repositories are skipped |
 | 19 | App zip metadata | A non-comment line of an `.app`-building Makefile that zips with `ditto` (`-c` and `-k`) without both `--norsrc` and `--noextattr`: the zip then carries `._` entries that break the bundle's seal under a plain `unzip` (18 of 19 GUI releases did; converted 2026-09-27). The producing-side counterpart of 18, as 17 is for tar. The temporary zip `notarize-darwin-app.sh` sends to Apple is not shipped and not checked. Archived repositories are skipped |
 | 20 | Vulnerability gate | A Makefile beside a `go.mod` (at the repository root or one directory down — a Wails project keeps both under `app/`) whose release target does not reach `govulncheck`. A release target is `package`, and any other target whose recipe notarizes (`notarize-darwin*.sh`, `notarytool`): slack-router releases through `release`, lite-rag through `dist-darwin`. It reaches `govulncheck` when it, or anything it depends on however indirectly, has a recipe line whose command is `govulncheck` or `$(GOVULNCHECK)` — after any `NAME=value` words setting its environment, and on any line of a continued recipe, so the per-platform loop counts; an `echo` naming it, the `go install` that fetches it and a call hidden behind another command (`cd app && govulncheck`) do not count. All 79 such Makefiles carry the gate since 2026-11-14, when the reading was compared with `make -n <target>` on every one and agreed; this is what makes a new repository, or a rewritten Makefile, carry it. It says the gate is wired, not that the tree is clean today — it does not run `govulncheck` — and it does not judge which platforms the gate scans. A library has no release target and is not reported. Archived repositories are skipped |

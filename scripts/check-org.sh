@@ -513,7 +513,8 @@ tar_create_lines() {
 }
 
 # linux_tar_metadata MAKEFILE — non-empty when a line creates a tar archive
-# without both COPYFILE_DISABLE=1 and --no-xattrs, or when the file creates one
+# without both COPYFILE_DISABLE=1 and --no-xattrs, or without naming root as the
+# owner (tar records the account that runs it), or when the file creates one
 # and its verify-release recipe never lists with --options 'tar:!mac-ext', or
 # never reads the archives' pax headers (python3 tarfile's pax_headers). The
 # first form of that check grepped the decompressed stream for the keywords,
@@ -530,6 +531,12 @@ linux_tar_metadata() {
       *)
         line="${line#"${line%%[![:space:]]*}"}"
         echo "creates a tar archive without COPYFILE_DISABLE=1 and --no-xattrs: ${line:0:90}"
+        return 0 ;;
+    esac
+    case "$line" in
+      *"--uid 0 --gid 0 --uname root --gname root"*) ;;
+      *)
+        echo "creates a tar archive that records the builder as owner (no --uid 0 --gid 0 --uname root --gname root)"
         return 0 ;;
     esac
   done <<< "$lines"
@@ -1793,7 +1800,7 @@ check_series() {
     why=$(linux_tar_metadata "$dir/$subpath/Makefile")
     if [ -n "$why" ]; then
       echo "        $FAIL $name: $why"
-      echo "             archive with COPYFILE_DISABLE=1 tar --no-xattrs and copy the template's"
+      echo "             archive with the template's tar options and copy its"
       echo "             Linux-archive block into verify-release (CONVENTIONS.md §Code Signing),"
       echo "             then .github/scripts/exercise-release-gate.sh to prove it"
       errors=$((errors + 1))

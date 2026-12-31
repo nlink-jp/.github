@@ -53,7 +53,7 @@ grep -qF "tar --options 'tar:!mac-ext' -tzf" "$TMP/good/Makefile" \
 out=$(LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 bash "$EXERCISE" "$TMP/good" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && ok "template: exit 0" || { no "template: exit 0 (got $rc)"; printf '%s\n' "$out" >&2; }
 n=$(printf '%s\n' "$out" | grep -c '^ok ')
-[ "$n" -eq 14 ] && ok "template: 14 rows ok under en_US.UTF-8" || no "template: 14 rows ok (got $n)"
+[ "$n" -eq 15 ] && ok "template: 15 rows ok under en_US.UTF-8" || no "template: 15 rows ok (got $n)"
 [ ! -e "$TMP/good/dist" ] && ok "template: the dist/ it created is gone" || no "template: dist/ left behind"
 
 # ---- 2. a plain listing cannot see ._ members -----------------------------
@@ -71,7 +71,7 @@ mkrepo "$TMP/nolinux" 's/linux\/amd64 linux\/arm64 //'
 out=$(bash "$EXERCISE" "$TMP/nolinux" 2>&1); rc=$?
 [ "$rc" -eq 0 ] && ok "darwin only: exit 0" || { no "darwin only: exit 0 (got $rc)"; printf '%s\n' "$out" >&2; }
 n=$(printf '%s\n' "$out" | grep -c '^n/a ')
-[ "$n" -eq 7 ] && ok "darwin only: seven Linux rows n/a" || no "darwin only: seven Linux rows n/a (got $n)"
+[ "$n" -eq 8 ] && ok "darwin only: eight Linux rows n/a" || no "darwin only: eight Linux rows n/a (got $n)"
 
 # ---- 4. a non-empty dist/ is refused and kept ------------------------------
 mkrepo "$TMP/busy" 's/^//'

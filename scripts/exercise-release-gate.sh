@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # exercise-release-gate.sh REPO — drive one repo's `make verify-release`
-# through fourteen states and print one line per state. Exits 1 if any line is BAD.
+# through fifteen states and print one line per state. Exits 1 if any line is BAD.
 #
 # No build: the packaged binary is a stand-in shell script that prints a version
 # string, which is all the gate reads. Nothing is guessed: the gate's own first
@@ -39,6 +39,7 @@
 # A gate with no Linux block reports rows 7-13 as n/a.
 #
 # Build paths:
+#  15 owner              the last Linux archive records the account that ran tar
 #  14 build path         the packaged binary names this machine's home directory.
 #                        n/a while verify-release has no verify-build-paths.py call
 #
@@ -76,6 +77,13 @@ cleanup() {
   rm -rf "$stage"
 }
 trap cleanup EXIT
+
+# A gate that also demands the repository's skill zip gets the real one: it is
+# compared with the tracked files, so a stand-in would be refused.
+if grep -q '^package-skill:' Makefile; then
+  skillzip=$(make package-skill 2>/dev/null | sed -n 's/^packaged: //p')
+  [ -n "$skillzip" ] && track "$skillzip"
+fi
 
 # Ask the gate what file it wants: with an empty dist/ its first refusal names
 # the zip. That is also state 1.
@@ -135,6 +143,7 @@ run() { # run LABEL WANT(ok|fail)
 
 # --- Linux archive fixtures ----------------------------------------------------
 linux=(); want=(); under=; drop=
+owner=(--uid 0 --gid 0 --uname root --gname root)
 
 # fixture_shape ARCHIVE — "ad=N pax=N", read without folding AppleDouble.
 fixture_shape() {
@@ -149,7 +158,7 @@ print(f"ad={int(ad)} pax={int(pax)}")
 PY
 }
 
-# mklinux ARCHIVE MODE — clean | appledouble | pax | neither | extra | missing | absent | mention
+# mklinux ARCHIVE MODE — clean | appledouble | pax | neither | extra | missing | absent | mention | owner
 # (mention: clean, but every file's text names the xattr pax keywords)
 mklinux() {
   local path="$1" mode="$2" s name root e shape expect members=()
@@ -164,19 +173,20 @@ mklinux() {
     [ "$e" = EXTRA ] && [ "$mode" != extra ] && continue
     [ "$mode" = missing ] && [ "$e" = "$drop" ] && continue
     if [ "$mode" = mention ]; then
-      printf 'exercise fixture: macOS tar writes LIBARCHIVE.xattr.* and SCHILY.xattr.* pax headers\n' > "$root/$e"
+      printf 'exercise fixture: macOS tar writes LIBARCHIVE.xattr.* and SCHILY.xattr.* pax headers %s\n' "$version" > "$root/$e"
     else
-      printf 'exercise fixture\n' > "$root/$e"
+      printf 'exercise fixture %s\n' "$version" > "$root/$e"   # some gates look for the version in it
     fi
     xattr -w org.nlink-jp.exercise 1 "$root/$e"
     members+=("$e")
   done
   [ -n "$under" ] && members=("$name")
   case "$mode" in
-    appledouble) ( cd "$s" && env -u COPYFILE_DISABLE tar --no-xattrs -czf "$top/$path" "${members[@]}" ) ;;
-    pax)         ( cd "$s" && COPYFILE_DISABLE=1 tar -czf "$top/$path" "${members[@]}" ) ;;
-    neither)     ( cd "$s" && env -u COPYFILE_DISABLE tar -czf "$top/$path" "${members[@]}" ) ;;
-    *)           ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$top/$path" "${members[@]}" ) ;;
+    appledouble) ( cd "$s" && env -u COPYFILE_DISABLE tar --no-xattrs "${owner[@]}" -czf "$top/$path" "${members[@]}" ) ;;
+    pax)         ( cd "$s" && COPYFILE_DISABLE=1 tar "${owner[@]}" -czf "$top/$path" "${members[@]}" ) ;;
+    neither)     ( cd "$s" && env -u COPYFILE_DISABLE tar "${owner[@]}" -czf "$top/$path" "${members[@]}" ) ;;
+    owner)       ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$top/$path" "${members[@]}" ) ;;
+    *)           ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs "${owner[@]}" -czf "$top/$path" "${members[@]}" ) ;;
   esac
   rm -rf "$s"
   case "$mode" in
@@ -205,12 +215,23 @@ correct_zip
 for _ in 1 2 3 4 5 6 7 8 9 10; do
   o=$(make verify-release 2>&1) && break
   f=$(printf '%s\n' "$o" | sed -n -E 's/^verify-release: FAIL — (.+\.tar\.gz) does not list\.$/\1/p' | head -1)
+  # A gate that also looks into the other platforms' archives: give it a zip
+  # whose files all name the version, then ask again.
+  if [ -z "$f" ]; then
+    w=$(printf '%s\n' "$o" | sed -n -E 's/^verify-release: FAIL — .*the windows[/-]([a-z0-9]+) archive.*/\1/p' | head -1)
+    wz="${zip%-darwin-arm64.zip}-windows-$w.zip"
+    if [ -n "$w" ] && [ ! -e "$top/$wz" ]; then
+      track "$wz"; s=$(mktemp -d); printf '%s\n' "$version" > "$s/$binary.exe"
+      ( cd "$s" && zip -q "$top/$wz" "$binary.exe" ); rm -rf "$s"
+      continue
+    fi
+  fi
   if [ -z "$f" ]; then calibrated="refused before any Linux archive: $(printf '%s\n' "$o" | grep -m1 FAIL)"; break; fi
   linux+=("$f")
   if [ ${#want[@]} -eq 0 ]; then
     s=$(mktemp -d); name=$(basename "$f" .tar.gz); mkdir -p "$s/$name"; : > "$s/$name/stub"
     track "$f"
-    ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs -czf "$top/$f" "$name" ); rm -rf "$s"
+    ( cd "$s" && COPYFILE_DISABLE=1 tar --no-xattrs "${owner[@]}" -czf "$top/$f" "$name" ); rm -rf "$s"
     o=$(make verify-release 2>&1)
     line=$(printf '%s\n' "$o" | grep -m1 -F "FAIL — $f holds")
     w=${line##*; expected }
@@ -285,6 +306,9 @@ lrow "9-neither-flag"  neither     "carries macOS metadata entries"
 lrow "10-extra-entry"  extra       "holds"
 lrow "11-missing-entry" missing    "holds"
 lrow "12-no-archive"   absent      "does not list"
+if grep -q 'verify-build-paths\.py' Makefile; then
+  lrow "15-owner"      owner       "builder"
+fi
 
 # 13. the second must-pass row: clean headers, keywords in the file text.
 if [ ${#linux[@]} -eq 0 ] || [ "$calibrated" != ok ]; then
@@ -307,7 +331,8 @@ if grep -q 'verify-build-paths\.py' Makefile; then
   fresh_marker
   o=$(make verify-release 2>&1); r=$?
   if [ "$r" -eq 0 ]; then say BAD "14-build-path" "ACCEPTED (rc=0)"
-  elif [[ "$o" == *'names the machine that built it'* ]]; then say ok "14-build-path" "refused: names the machine that built it"
+  elif [[ "$o" == *'names the machine that built it'* || "$o" == *"embeds this home directory"* || "$o" == *"home-directory paths"* ]]; then
+    say ok "14-build-path" "refused: $(printf '%s\n' "$o" | sed -n 's/.*FAIL — //p' | sed -n 1p)"
   else say BAD "14-build-path" "refused for another reason: $(printf '%s' "$o" | grep -m1 FAIL)"; fi
 else
   say n/a "14-build-path" "verify-release does not call verify-build-paths.py"
