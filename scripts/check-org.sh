@@ -1611,9 +1611,9 @@ check_series() {
         fi
       done
       # slack-router keeps its release tooling in build-tools/ (its scripts/
-      # directory is part of the shipped bundle); check the notarize
-      # canonicals there too so that layout is not a silent drift gap.
-      for f in notarize-darwin.sh notarize-darwin-app.sh; do
+      # directory is part of the shipped bundle); check the canonicals kept
+      # there too so that layout is not a silent drift gap.
+      for f in notarize-darwin.sh notarize-darwin-app.sh verify-build-paths.py; do
         vend="$subdir/build-tools/$f"
         [ -f "$vend" ] || continue
         if ! cmp -s "$vend" "$tpl/$f"; then
